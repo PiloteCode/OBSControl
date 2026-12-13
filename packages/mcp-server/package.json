@@ -1,0 +1,22 @@
+{
+  "name": "@obscontrol/mcp-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "obscontrol-mcp": "./dist/obscontrol-mcp.cjs"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/obscontrol-mcp.cjs --log-level=warning",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@obscontrol/core": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "obs-websocket-js": "^5.0.8"
+  }
+}

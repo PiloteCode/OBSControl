@@ -1,0 +1,14 @@
+node_modules/
+dist/
+out/
+release/
+*.log
+
+# Plugin natif
+plugin/.deps/
+plugin/.build/
+
+# Secrets et réglages locaux
+.env
+.env.*
+.mcp.json

@@ -1,150 +1,163 @@
-# OBSControl
+<p align="center">
+  <img src="docs/banner.svg" alt="OBSControl : pilote OBS Studio avec Claude, en natif." width="100%">
+</p>
 
-Pilote OBS Studio avec Claude, diffuse sur Twitch et YouTube en même temps, et anime ton chat avec un bot.
+<p align="center">
+  <b>Ton OBS, piloté par Claude.</b><br>
+  Scènes, sources, multistream, alertes et bot Twitch dans une seule application native et légère,<br>
+  qui démarre avec OBS sans jamais passer devant lui.
+</p>
 
-| Brique | Rôle |
+<p align="center">
+  <img src="docs/specs.svg" alt="Chiffres clés d'OBSControl" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/direct.png" alt="La page Direct : chrono, lancement du direct, destinations, scènes, performances et stars présentes" width="100%">
+</p>
+
+<br>
+
+## Ce que tu as sous la main
+
+### `01` &nbsp;Direct
+
+Le chrono du live, **Lancer le direct** et **Enregistrer**, l'état de chaque destination, tes scènes en un clic, les performances d'OBS (processeur, images par seconde, mémoire, images perdues au rendu, à l'encodage et sur le réseau) et le mixeur audio. Les stars de tes listes présentes sur le stream s'affichent à côté. <kbd>Ctrl</kbd> <kbd>K</kbd> ouvre la recherche : une page ou une scène en quelques lettres.
+
+### `02` &nbsp;Claude
+
+Claude voit la sortie d'OBS et règle tout : scènes, sources, filtres, audio, multistream, bot, widgets. Chaque action s'affiche dans la conversation, avec la capture d'écran quand il vérifie son travail. Tu valides ses actions une par une, ou tu le laisses faire.
+
+<p align="center">
+  <img src="docs/screenshots/claude.png" alt="Claude crée une scène de pause dans OBS et vérifie le rendu par une capture" width="100%">
+</p>
+
+### `03` &nbsp;Alertes et widgets
+
+- **Star tracker** : des listes de personnes (amis, modos, créateurs invités). Dès que l'une d'elles arrive sur le stream ou écrit dans le chat, son alerte part dans OBS. Une règle peut aussi réagir à des mots-clés du chat.
+- **Événements** : follow, abonnement, réabonnement, abonnements offerts, bits et raid. Chaque réaction a son texte, son média et sa musique, avec un découpage du passage à jouer, et la dédicace automatique lors d'un raid. Les overlays d'alertes et de chat s'ajoutent à une scène en un clic.
+- **Widgets** : du HTML, du CSS et du JavaScript branchés sur les événements du stream, à partir de modèles ou écrits par Claude. L'aperçu montre ce qu'OBS affiche vraiment.
+
+<p align="center">
+  <img src="docs/screenshots/star-tracker.png" alt="Star tracker : listes surveillées, aperçu d'une alerte et spectateurs présents" width="49%">
+  <img src="docs/screenshots/widgets.png" alt="Éditeur de widgets avec aperçu" width="49%">
+</p>
+
+### `04` &nbsp;Bot Twitch
+
+Le chat en direct, des commandes personnalisées et intégrées (`!uptime`, `!followage`, `!title`, `!game`, `!clip`, `!so`, `!ask`…), des messages automatiques, une modération réglable (liens, mots interdits, majuscules, symboles, répétitions, sanctions croissantes) et des réponses de Claude dans le chat.
+
+<p align="center">
+  <img src="docs/screenshots/bot-chat.png" alt="Le chat Twitch en direct dans le bot" width="49%">
+  <img src="docs/screenshots/moderation.png" alt="Les réglages de modération du bot" width="49%">
+</p>
+
+### `05` &nbsp;Multistream
+
+Un seul direct sur toutes tes plateformes, grâce au plugin natif : encodeur partagé ou séparé, chaque destination suit le direct principal ou démarre seule, et la clé YouTube se récupère en un clic.
+
+<p align="center">
+  <img src="docs/screenshots/multistream.png" alt="Les destinations du multistream" width="100%">
+</p>
+
+### `06` &nbsp;Réglages
+
+L'installation se vérifie toute seule (OBS, plugin, serveur WebSocket, Claude Code, Claude Desktop), avec la correction à un clic. La clé API et les comptes sont chiffrés par Windows.
+
+<br>
+
+## Discrète au démarrage
+
+Quand OBS démarre, OBSControl démarre avec lui, mais reste dans la zone de notification : **aucune fenêtre ne passe devant OBS**. Un clic sur l'icône, ou un second lancement, ouvre la fenêtre. La fermer la renvoie dans la zone de notification, où les alertes, le bot et le multistream continuent de tourner. **Quitter** l'arrête pour de bon.
+
+Ouverte à la main, l'application joue son écran de chargement : le logo se transforme, rejoint sa place dans la barre latérale et l'interface se dévoile autour de lui.
+
+<p align="center">
+  <img src="docs/splash.gif" alt="L'écran de chargement : le logo se transforme, s'envole vers la barre latérale et l'interface se dévoile" width="100%">
+</p>
+
+<br>
+
+## Claude Code et Claude Desktop
+
+`obscontrol-mcp.exe` est un serveur MCP qui donne à Claude **69 outils**, sans passer par l'application pour tout ce qui touche OBS :
+
+| Domaine | Outils |
 | --- | --- |
-| **Plugin natif** (`plugin/`) | Multistream dans OBS, avec encodeur partagé. Ajoute ce que WebSocket ne sait pas faire : schéma de tous les réglages, groupes, interaction avec les sources. |
-| **Serveur MCP** (`packages/mcp-server/`) | 69 outils pour Claude : scènes, sources, filtres, audio, captures d'écran, direct, multistream, bot, alertes, widgets, et n'importe quelle requête du protocole. |
-| **Application** (`apps/desktop/`) | Direct, multistream, Star tracker, alertes et widgets personnalisés, bot Twitch, chat avec Claude. |
-| **Cœur** (`packages/core/`) | Code partagé : connexion à OBS, outils, API Twitch, moteur du bot. |
+| Situation | `obs_status` `obs_capabilities` `obs_screenshot` `obs_logs` `obs_events` `obs_video_settings` `obs_profiles` |
+| Scènes | `obs_scenes` `obs_scene_switch` `obs_scene_create` `obs_scene_rename` `obs_scene_remove` `obs_studio_mode` `obs_transitions` `obs_transition_set` `obs_transition_trigger` |
+| Éléments et sources | `obs_items` `obs_item_add` `obs_item_update` `obs_item_remove` `obs_item_advanced` `obs_group` `obs_inputs` `obs_input_create` `obs_input_get` `obs_input_update` `obs_input_remove` `obs_input_press_button` `obs_text_set` `obs_source_interact` `obs_open_dialog` `obs_describe_properties` |
+| Filtres et audio | `obs_filters` `obs_filter_add` `obs_filter_update` `obs_filter_remove` `obs_audio_mixer` `obs_audio_set` `obs_audio_levels` `obs_media` |
+| Sorties | `obs_stream_start` `obs_stream_stop` `obs_stream_service` `obs_record` `obs_replay_buffer` `obs_virtual_cam` `obs_hotkeys` |
+| Multistream | `multistream_status` `multistream_destination_add` `multistream_destination_update` `multistream_destination_remove` `multistream_toggle` |
+| Twitch et YouTube | `twitch_channel_get` `twitch_channel_update` `twitch_action` `youtube_broadcast_get` `youtube_broadcast_update` |
+| Bot | `bot_status` `bot_say` `bot_commands` `bot_command_set` `bot_command_remove` `bot_timers` `bot_alert_rules` `bot_widgets` `bot_settings` |
+| Tout le reste | `obs_protocol_search` `obs_request` `obs_batch` : n'importe quelle requête du protocole obs-websocket 5 |
+
+Trois invites sont prêtes : `go_live` (vérifications avant le direct), `diagnostic` et `setup_scenes`. Les consignes du serveur demandent à Claude de ne lancer le direct, d'écrire dans le chat ou de changer le titre que sur ta demande, et les clés de stream sont masquées dans tout ce qu'il lit.
+
+L'installation enregistre le serveur dans Claude Code pour tous tes projets ; pour Claude Desktop, c'est un bouton dans les réglages.
+
+<br>
 
 ## Installation
 
-Prérequis : Windows, OBS 31 ou plus récent, Node 22, pnpm, et Visual Studio Build Tools avec les outils C++ (pour compiler le plugin).
+Il te faut Windows 10 ou 11, [OBS Studio](https://obsproject.com) 31 ou plus récent, et [Rust](https://rustup.rs). Pour compiler le plugin : [Node 22](https://nodejs.org) et les outils C++ de Visual Studio.
+
+Ferme OBS, puis :
 
 ```powershell
-pnpm install
-pnpm build            # plugin natif + serveur MCP + application
-node scripts/setup.mjs
+git clone https://github.com/PiloteCode/OBSControl
+cd OBSControl
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-`setup.mjs` copie le plugin dans `C:\ProgramData\obs-studio\plugins\` et enregistre le serveur MCP dans Claude Code. Il ne touche pas à tes clés.
+Le script compile ce qui manque, puis :
 
-Puis, dans OBS : **Outils > Paramètres du serveur WebSocket > coche « Activer le serveur WebSocket » > OK**, et redémarre OBS pour charger le plugin. Le mot de passe n'est pas à copier : il est lu dans la configuration d'OBS.
+1. remplace l'ancienne version Electron si elle est installée, en gardant tes réglages, tes comptes et tes médias ;
+2. installe l'application dans `%LOCALAPPDATA%\Programs\OBSControl`, avec son raccourci dans le menu Démarrer ;
+3. installe le plugin natif dans OBS ;
+4. enregistre le serveur MCP dans Claude Code ;
+5. ouvre OBSControl.
 
-```powershell
-pnpm start            # ouvre l'application
-```
+Dans OBS, active le serveur WebSocket une fois pour toutes : **Outils > Paramètres du serveur WebSocket > Activer le serveur WebSocket**. Le mot de passe se lit tout seul dans la configuration d'OBS.
 
-Options de `setup.mjs` : `--enable-websocket` (active le serveur à ta place, OBS fermé), `--claude-desktop`, `--no-mcp`, `--uninstall`.
+Pour désinstaller : **Paramètres Windows > Applications > OBSControl**, ou `scripts\install.ps1 -Uninstall`. Tes réglages restent dans `%APPDATA%\OBSControl`.
 
-Pour un installateur Windows : `pnpm dist` (résultat dans `apps/desktop/release/`).
+<br>
 
-## Utiliser Claude
+## Sous le capot
 
-Dans Claude Code, demande simplement ce que tu veux :
+Tout est en Rust, sauf le plugin OBS, en C++. L'interface est dessinée par le GPU avec [Slint](https://slint.dev) : pas de navigateur embarqué, pas de pages web. Les animations sont décrites dans l'interface elle-même et suivent le réglage « Effets d'animation » de Windows.
 
-> Fais un point sur mon OBS.
-> Crée une scène « Pause » avec ma vidéo de pause en plein écran et coupe le micro.
-> Pourquoi je perds des images ?
+| Brique | Rôle |
+| --- | --- |
+| [`crates/app`](crates/app) | L'application : interface Slint, zone de notification, serveur local des overlays, lecture et découpage des médias, chat avec Claude |
+| [`crates/obs`](crates/obs) | Client obs-websocket 5 : authentification, reconnexion, événements, documentation embarquée du protocole |
+| [`crates/tools`](crates/tools) | Les 69 outils, partagés par le serveur MCP et le chat de l'application |
+| [`crates/mcp`](crates/mcp) | Le serveur MCP, sur l'entrée et la sortie standard |
+| [`crates/twitch`](crates/twitch) | Connexion par code (device flow), API Helix et EventSub |
+| [`crates/bot`](crates/bot) | Le moteur du bot : commandes, messages automatiques, modération, alertes, Star tracker, widgets |
+| [`plugin`](plugin) | Le plugin OBS : multistream avec encodeur partagé, schéma de tous les réglages, groupes, interaction avec les sources, lancement discret de l'application |
 
-Claude voit la sortie d'OBS avec `obs_screenshot` et vérifie ses changements. Trois prompts sont prêts : `/mcp__obscontrol__go_live`, `/mcp__obscontrol__diagnostic`, `/mcp__obscontrol__setup_scenes`.
+Les secrets (clé API, jetons Twitch et YouTube) sont chiffrés avec DPAPI, liés à ta session Windows. Le serveur local des overlays n'écoute que sur `127.0.0.1`, vérifie l'en-tête `Host` de chaque requête et protège son API par un jeton.
 
-La page **Claude** de l'application offre le même chat, avec une clé API Anthropic facturée à l'usage. Sans clé, lance `claude` dans ton terminal : les outils sont les mêmes.
-
-## Multistream
-
-Le **stream principal** est celui réglé dans OBS (Paramètres > Stream). Les **destinations** s'ajoutent par-dessus dans l'onglet Multistream, et partent avec lui quand tu lances le direct, même depuis le bouton d'OBS.
-
-Typiquement : Twitch en principal, YouTube en destination.
-
-- **Encodeur partagé** (par défaut) : même flux pour tous, aucune charge en plus.
-- **Encodeur dédié** : autre débit ou autre résolution pour une destination, au prix d'un encodage supplémentaire.
-
-Twitch et YouTube demandent une image clé toutes les 2 secondes : réglage dans OBS, Paramètres > Sortie. L'application prévient si ce n'est pas le cas.
-
-Une destination qui tombe ne touche ni le stream principal ni les autres, et se reconnecte seule.
-
-## Bot Twitch
-
-1. Crée une application sur la [console Twitch](https://dev.twitch.tv/console/apps/create) : un nom sans le mot « Twitch », URL de redirection `https://localhost` (la connexion par code ne l'utilise jamais), catégorie **Chat Bot**, type de client **Publique**. Aucun secret n'est nécessaire.
-2. Colle son ID client dans l'onglet **Bot Twitch**.
-3. Connecte ta chaîne. Un compte séparé pour le bot est facultatif ; donne-lui alors le rôle de modérateur avec `/mod`.
-
-Le bot gère :
-
-- **Commandes** avec variables (`$(user)`, `$(uptime)`, `$(random 1 100)`...), permissions, délais et actions OBS. Tes modérateurs peuvent en créer depuis le chat avec `!addcom`.
-- **Commandes intégrées** : `!uptime`, `!followage`, `!title`, `!game`, `!clip`, `!so`, `!marker`, `!scene`, `!permit`, `!ask`...
-- **Modération** : liens, mots interdits, majuscules, symboles, répétitions, avec sanctions croissantes.
-- **Messages automatiques**, et réactions aux follows, abonnements, bits et raids.
-- **Points de chaîne** reliés à des actions OBS.
-- **Réponses IA** à `!ask` et aux mentions (clé API requise, facturée à l'usage, plafonnée par heure). Pour de courtes réponses de chat, Claude Haiku coûte bien moins cher que le modèle par défaut : le choix se fait dans l'onglet IA.
-
-## Alertes, Star tracker et widgets
-
-Tout se passe dans la page **Alertes et widgets**. L'application doit rester ouverte (elle se réduit dans la zone de notification).
-
-**Événements** : ajoute en un clic les sources navigateur d'alertes et de chat à tes scènes, avec tes propres vidéos d'alerte pour les follows, abonnements, bits et raids.
-
-**Star tracker** : crée des listes de personnes à repérer. Quand l'une d'elles arrive sur ton stream, l'alerte s'affiche comme pour un follow, avec son avatar, ton titre, ton message, et si tu veux une vidéo et un message dans le chat. Une alerte peut aussi partir sur un **mot-clé** du chat. Le bouton Tester s'affiche à l'écran sans rien écrire dans le chat.
-
-Ce que Twitch permet de voir, et ce qu'il ne permet pas :
-
-- Twitch ne signale pas les arrivées : l'application relève la liste des spectateurs toutes les 30 secondes, et cette liste a elle-même quelques minutes de retard.
-- Un spectateur déconnecté de son compte, ou sans le chat ouvert, reste invisible.
-- Un message dans le chat prouve la présence : l'alerte part alors tout de suite.
-- Lire la liste demande l'autorisation `moderator:read:chatters`. Une chaîne connectée avant l'ajout de cette fonction doit être reconnectée : la page le signale.
-
-**Musiques** : chaque personne d'une liste peut avoir sa propre musique, avec son volume. La musique de la liste sert aux autres, et les follows, abonnements, bits et raids peuvent aussi avoir la leur. En choisissant un fichier, tu sélectionnes le passage à garder, 60 s au plus : l'application en garde sa propre copie, et l'original peut être déplacé ou supprimé. L'alerte reste affichée tant que le passage joue. Formats : mp3, wav, ogg, opus, m4a, aac, flac. Le bouton lecture écoute dans l'application ; Tester, ou un clic sur un avatar, joue dans OBS.
-
-Pour que le son arrive dans le stream, la source d'alertes passe par OBS, avec écoute pour que tu l'entendes aussi : elle apparaît dans le mixeur, où tu règles son volume. Si l'audio du bureau est capturé et actif, ce réglage s'entendrait en double : le son sort alors par Windows, et cette capture l'envoie au stream.
-
-**Widgets** : de petites pages (HTML, CSS, JavaScript) affichées dans OBS, en direct avec le bot. Pars d'un modèle (stars présentes, dernier événement, compteur de follows) ou demande à Claude de les écrire. Le code reçoit les événements avec `OBSControl.on('alert' | 'chat' | 'presence', fonction)` ; passe le texte des spectateurs dans `OBSControl.esc(texte)` avant de l'insérer dans la page.
-
-Si le port du serveur local change, les sources `OBSControl - ...` sont rebranchées à la connexion à OBS. Les autres sources ne sont jamais modifiées.
-
-## YouTube (facultatif)
-
-Le multistream n'a besoin que de la clé de stream. Pour changer le titre et la description du direct depuis l'application ou via Claude, il faut un identifiant OAuth « Application de bureau » sur la [console Google Cloud](https://console.cloud.google.com/apis/credentials), avec l'API YouTube Data v3 activée. Renseigne-le dans les Réglages.
-
-## Sécurité
-
-- **Clés de stream** : chiffrées au repos avec DPAPI, jamais renvoyées par le plugin, jamais acceptées en paramètre d'un outil. Claude ne les voit pas : les réponses sont filtrées, et réécrire une valeur masquée conserve la vraie clé.
-- **Spectateurs** : le chat est traité comme une donnée. Les réponses IA du bot n'ont **aucun outil** : un message malveillant ne peut produire qu'une phrase dans le chat, qui repasse par les filtres (liens retirés, mots interdits, pas de commandes). Les actions OBS accessibles depuis le chat forment une liste fermée, avec permissions.
-- **Actions sensibles** (lancer le direct, écrire dans le chat, supprimer...) : dans le chat de l'application, elles attendent ta validation, sauf si tu choisis de t'en passer. Dans Claude Code, ce sont ses propres permissions qui s'appliquent.
-- **API locale** : uniquement sur `127.0.0.1`, jeton obligatoire, protégée contre le DNS rebinding. Le serveur MCP n'y accède ni aux réglages ni aux secrets.
-- **Secrets de l'application** (clé API, comptes) : chiffrés par Windows via `safeStorage`.
-
-## Limites connues
-
-- **Transitions** : ni le protocole ni l'API des plugins ne permettent d'en ajouter à la liste d'OBS. Ajoute par exemple ton Stinger à la main (dock Transitions de scène, +), Claude peut ensuite le configurer.
-- **Fermeture brutale d'OBS** (`taskkill` avec la fenêtre masquée) : OBS plante sur cette voie, même sans ce plugin (`baseline-no-plugin.mjs`). La fermeture normale est propre.
-- **Windows uniquement** pour le plugin : chiffrement DPAPI et lancement de l'application.
-- **Plugin compilé pour une version d'OBS** : après une mise à jour majeure d'OBS, relance `pnpm build:plugin` puis `node scripts/setup.mjs`.
-- **YouTube Live Chat** : le bot ne lit que le chat Twitch.
+<br>
 
 ## Développement
 
 ```powershell
-pnpm dev              # application avec rechargement à chaud
-pnpm test             # tests unitaires (faux serveurs Twitch et Claude)
-pnpm typecheck
+cargo test --workspace                          # tests unitaires et de bout en bout hors ligne
+cargo build --release -p obscontrol -p obscontrol-mcp
+node plugin/build.mjs                           # le plugin, dans plugin/dist
 ```
 
-L'interface reprend la pile de PiloteHeberg, sans Next (une application Electron n'a pas de serveur) : React et Vite, Tailwind 4, composants shadcn sur Radix, cmdk, sonner, TanStack Query, GSAP avec MorphSVG, Geist et lucide. Le système visuel est volontairement sombre, plat et dense : ni dégradé, ni ombre décorative. L'orange de la chaîne est réservé à la marque et au bouton de lancement du direct.
+Pour tester sans toucher à ta vraie configuration, `scripts/dev/obs-sandbox.mjs` prépare une copie portable d'OBS, avec ses propres réglages et son propre port. L'application et le serveur MCP s'y branchent avec `OBS_WS_URL` et `OBS_WS_PASSWORD`, et `OBSCONTROL_DATA_DIR` leur donne un dossier de données à part. `OBSCONTROL_E2E_TOUR` fait parcourir toutes les pages à l'application et en prend des captures : celles de ce README en viennent.
 
-Les tests d'intégration tournent sur une **copie isolée d'OBS** : sa propre configuration, son propre port, de vraies diffusions vers des serveurs RTMP locaux. Ton installation réelle n'est jamais touchée.
-
-```powershell
-$env:OBSCONTROL_SANDBOX_DIR = "$env:TEMP\obs-sandbox"
-node scripts/dev/obs-sandbox.mjs setup
-node scripts/dev/obs-sandbox.mjs start
-node packages/core/test/integration/plugin-smoke.mjs      # multistream de bout en bout
-node packages/core/test/integration/plugin-network.mjs    # coupures réseau réelles
-node packages/core/test/integration/plugin-restart.mjs    # redémarrage, fermeture en plein direct
-node packages/mcp-server/test/integration/mcp-e2e.mjs     # vrai client MCP
-node scripts/dev/drive-app.mjs tour                       # pilote l'application et prend des captures
-```
-
-Scénarios de `drive-app.mjs` : `tour` (toutes les pages et un direct complet), `splash`, `reduced-motion`, `no-obs`, `stars` (Star tracker et widgets face à un faux Twitch, jusqu'à la sortie d'OBS), `reopen` (à lancer après `stars`), `sound` (les musiques jusque dans le flux reçu, sans aucun son sur la machine), `trim` (choix du passage, sans OBS), `chat` (page Claude face à une fausse API), `overlay`, `repair`, `packaged`.
-
-Ces tests s'attendent à trouver `ffmpeg` et `ffprobe` dans le PATH.
-
-La documentation du protocole se régénère avec `node scripts/dev/update-protocol.mjs <protocol.json>`.
+<br>
 
 ## Licence
 
-GPL-2.0-or-later : le plugin s'appuie sur libobs, sous cette licence. Voir [LICENSE](LICENSE).
+L'application et ses crates sont sous [GPL 3.0 ou ultérieure](LICENSE), le plugin OBS sous [GPL 2.0 ou ultérieure](plugin/LICENSE), comme OBS. Polices [Geist](https://vercel.com/font) (SIL Open Font License), icônes [Lucide](https://lucide.dev) (ISC).
 
-L'application embarque GSAP, soumis à sa propre licence gratuite : [gsap.com/standard-license](https://gsap.com/standard-license).
+<p align="center"><sub>Fait par <a href="https://github.com/PiloteCode">Pilote Production</a> · Interface <a href="https://slint.dev">Made with Slint</a></sub></p>

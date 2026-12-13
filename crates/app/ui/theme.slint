@@ -1,0 +1,77 @@
+// Système visuel : sombre, plat, dense, calme (repris de PiloteHost et du pack Obsidian).
+// La hiérarchie passe par le contraste, la graisse et l'espacement, sans dégradé ni ombre décorative.
+// L'orange de la chaîne est réservé à la marque et à l'action de lancer le direct.
+import "../assets/fonts/Geist-Regular.ttf";
+import "../assets/fonts/Geist-Medium.ttf";
+import "../assets/fonts/Geist-SemiBold.ttf";
+import "../assets/fonts/Geist-Bold.ttf";
+import "../assets/fonts/Geist-Black.ttf";
+import "../assets/fonts/GeistMono-Regular.ttf";
+import "../assets/fonts/GeistMono-Medium.ttf";
+import "../assets/fonts/GeistMono-SemiBold.ttf";
+
+export global Theme {
+    // Surfaces
+    out property <color> background: #09090b;
+    out property <color> foreground: #fafafa;
+    out property <color> surface: #0f0f11;
+    out property <color> card: #111113;
+    out property <color> popover: #141416;
+    out property <color> primary: #fafafa;
+    out property <color> primary-foreground: #09090b;
+    out property <color> secondary: #1a1a1d;
+    out property <color> muted: #18181b;
+    out property <color> muted-foreground: #a1a1aa;
+    out property <color> subtle-foreground: #71717a;
+    out property <color> accent: #1c1c1f;
+    out property <color> destructive: #ef4444;
+    out property <color> border: #ffffff14;
+    out property <color> border-strong: #ffffff24;
+    out property <color> input: #ffffff1a;
+    out property <color> ring: #ffffff4d;
+    out property <color> overlay: #00000099;
+
+    // États
+    out property <color> success: #4ade80;
+    out property <color> warning: #fbbf24;
+    out property <color> danger: #f87171;
+    out property <color> info: #7dd3fc;
+
+    // Barre latérale
+    out property <color> sidebar: #09090b;
+    out property <color> sidebar-foreground: #d4d4d8;
+    out property <color> sidebar-border: #ffffff0f;
+    out property <color> sidebar-accent: #161618;
+
+    // Marque et plateformes
+    out property <color> brand: #ff7a2b;
+    out property <color> brand-foreground: #1a0d04;
+    out property <color> twitch: #b18cff;
+    out property <color> youtube: #ff6b63;
+
+    // Formes
+    out property <length> radius-sm: 4px;
+    out property <length> radius-md: 6px;
+    out property <length> radius-lg: 8px;
+    out property <length> radius-xl: 12px;
+
+    // Texte
+    out property <string> sans: "Geist";
+    out property <string> mono: "Geist Mono";
+    out property <length> text-xs: 12px;
+    out property <length> text-sm: 13px;
+    out property <length> text-base: 15px;
+    out property <length> text-lg: 20px;
+
+    // Mouvement : courts, jamais bloquants.
+    out property <duration> fast: 150ms;
+    out property <duration> base: 200ms;
+    out property <duration> slow: 250ms;
+
+    // Réglage du système « réduire les animations ».
+    in-out property <bool> reduced-motion: false;
+
+    public pure function tint(c: color, alpha: float) -> color {
+        return c.with-alpha(alpha);
+    }
+}

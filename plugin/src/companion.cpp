@@ -3,6 +3,10 @@
 // La commande de lancement est lue dans %APPDATA%\OBSControl\launch.json, écrit par l'application.
 // Elle n'est volontairement pas modifiable par WebSocket : un client distant ne doit pas pouvoir
 // choisir un programme qu'OBS exécutera ensuite.
+//
+// Au démarrage d'OBS, les arguments de « startupArgs » s'ajoutent à ceux de « args » : l'application
+// démarre alors discrètement dans la zone de notification, sans fenêtre au premier plan.
+// Depuis le menu Outils, elle s'ouvre normalement.
 #include "plugin.hpp"
 
 #include <util/platform.h>
@@ -45,29 +49,56 @@ std::wstring quoteArgument(const std::wstring &argument)
 	return quoted;
 }
 
-OBSDataAutoRelease readLaunchConfig()
+// launch.json est rangé à côté de la configuration d'OBS : %APPDATA%\OBSControl pour une installation
+// normale, config\OBSControl pour une copie portable. os_get_config_path ignore le mode portable : une
+// copie portable (comme celle des tests) lancerait sinon l'application de l'installation normale.
+std::string launchConfigPath()
 {
-	char *path = os_get_config_path_ptr("OBSControl/launch.json");
-	if (!path)
-		return nullptr;
-	obs_data_t *config = os_file_exists(path) ? obs_data_create_from_json_file(path) : nullptr;
-	bfree(path);
-	return OBSDataAutoRelease(config);
+	char *moduleConfig = obs_module_config_path("");
+	std::string path = moduleConfig ? moduleConfig : "";
+	bfree(moduleConfig);
+	for (char &c : path) {
+		if (c == '\\')
+			c = '/';
+	}
+	const std::string suffix = "obs-studio/plugin_config/obs-control/";
+	if (path.size() > suffix.size() && path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0)
+		return path.substr(0, path.size() - suffix.size()) + "OBSControl/launch.json";
+
+	char *fallback = os_get_config_path_ptr("OBSControl/launch.json");
+	std::string result = fallback ? fallback : "";
+	bfree(fallback);
+	return result;
 }
 
-bool launch(obs_data_t *config)
+OBSDataAutoRelease readLaunchConfig()
+{
+	const std::string path = launchConfigPath();
+	if (path.empty() || !os_file_exists(path.c_str()))
+		return nullptr;
+	return OBSDataAutoRelease(obs_data_create_from_json_file(path.c_str()));
+}
+
+void appendArguments(std::wstring &commandLine, obs_data_t *config, const char *name)
+{
+	OBSDataArrayAutoRelease args = obs_data_get_array(config, name);
+	const size_t count = args ? obs_data_array_count(args) : 0;
+	for (size_t i = 0; i < count; i++) {
+		OBSDataAutoRelease entry = obs_data_array_item(args, i);
+		commandLine += L" " + quoteArgument(toWide(obs_data_get_string(entry, "value")));
+	}
+}
+
+bool launch(obs_data_t *config, bool atStartup)
 {
 	const std::string command = obs_data_get_string(config, "command");
 	if (command.empty())
 		return false;
 
 	std::wstring commandLine = quoteArgument(toWide(command));
-	OBSDataArrayAutoRelease args = obs_data_get_array(config, "args");
-	const size_t count = args ? obs_data_array_count(args) : 0;
-	for (size_t i = 0; i < count; i++) {
-		OBSDataAutoRelease entry = obs_data_array_item(args, i);
-		commandLine += L" " + quoteArgument(toWide(obs_data_get_string(entry, "value")));
-	}
+	appendArguments(commandLine, config, "args");
+	if (atStartup)
+		appendArguments(commandLine, config, "startupArgs");
 
 	const std::string cwd = obs_data_get_string(config, "cwd");
 	const std::wstring wideCommand = toWide(command);
@@ -91,7 +122,7 @@ bool launch(obs_data_t *config)
 void onToolsMenu(void *)
 {
 	OBSDataAutoRelease config = readLaunchConfig();
-	if (config && launch(config))
+	if (config && launch(config, false))
 		return;
 
 	const std::wstring message = toWide(obs_module_text("Menu.NotConfigured"));
@@ -111,7 +142,7 @@ void launchIfConfigured()
 {
 	OBSDataAutoRelease config = readLaunchConfig();
 	if (config && obs_data_get_bool(config, "launchWithObs"))
-		launch(config);
+		launch(config, true);
 }
 
 } // namespace oc::companion

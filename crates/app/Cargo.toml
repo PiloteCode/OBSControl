@@ -1,0 +1,65 @@
+[package]
+name = "obscontrol"
+description = "OBSControl : application de bureau native (direct, multistream, alertes, bot Twitch, Claude)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "obscontrol"
+path = "src/main.rs"
+
+[dependencies]
+obscontrol-obs.workspace = true
+obscontrol-twitch.workspace = true
+obscontrol-bot.workspace = true
+obscontrol-tools.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+base64.workspace = true
+sha2.workspace = true
+rand.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+url.workspace = true
+regex.workspace = true
+
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
+raw-window-handle = "0.6"
+axum.workspace = true
+tray-icon = "0.28"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+rfd = "0.16"
+arboard = { version = "3", default-features = false }
+aes-gcm = "0.10"
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aac", "isomp4", "ogg", "vorbis", "flac", "wav", "pcm", "mkv"] }
+symphonia-opus = "0.1"
+rodio = { version = "0.21", default-features = false, features = ["playback"] }
+
+[dependencies.windows]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Memory",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+]
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"

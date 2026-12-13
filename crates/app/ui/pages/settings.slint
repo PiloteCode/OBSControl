@@ -1,0 +1,255 @@
+// Réglages : installation, clés et comptes.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button, Icon, Badge, Select, ToggleRow, TextField, Link } from "../widgets.slint";
+import { PageHeader, ScrollArea, Section, Field } from "../layout.slint";
+import { App, Prefs } from "../state.slint";
+
+// state : ok, warn, off
+component CheckLine inherits HorizontalLayout {
+    in property <string> state;
+    in property <string> title;
+    in property <string> detail;
+    spacing: 12px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            border-radius: Theme.radius-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.surface;
+            Icon {
+                source: root.state == "ok" ? Icons.check : root.state == "warn" ? Icons.triangle-alert : Icons.minus;
+                size: 14px;
+                color: root.state == "ok" ? Theme.success : root.state == "warn" ? Theme.warning : Theme.subtle-foreground;
+            }
+            accessible-role: text;
+            accessible-label: root.state == "ok" ? "Prêt" : root.state == "warn" ? "À faire" : "Facultatif";
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.title; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+        if root.detail != "" : Text { text: root.detail; color: Theme.muted-foreground; font-size: Theme.text-xs; wrap: word-wrap; }
+    }
+    @children
+}
+
+// Enregistre une valeur secrète : le champ ne réaffiche jamais ce qui est stocké.
+component SecretField inherits Field {
+    in property <bool> is-set;
+    in property <string> placeholder;
+    callback save(string);
+    property <string> value;
+    HorizontalLayout {
+        spacing: 8px;
+        TextField {
+            text <=> root.value;
+            password: true;
+            label: root.label;
+            placeholder: root.is-set ? "Enregistrée : saisis-en une autre pour la remplacer" : root.placeholder;
+        }
+        Button {
+            text: "Enregistrer";
+            enabled: root.value != "" && !Prefs.busy;
+            clicked => {
+                root.save(root.value);
+                root.value = "";
+            }
+        }
+        if root.is-set : Button {
+            variant: "ghost";
+            text: "Effacer";
+            enabled: !Prefs.busy;
+            clicked => { root.save(""); }
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+export component SettingsPage inherits ScrollArea {
+    max-content-width: 768px;
+    PageHeader {
+        icon: Icons.settings-thin;
+        title: "Réglages";
+        description: "Installation, clés et comptes.";
+    }
+    VerticalLayout {
+        spacing: 16px;
+        Section {
+            title: "Installation";
+            VerticalLayout {
+                CheckLine {
+                    state: Prefs.setup.obs-installed ? "ok" : "warn";
+                    title: "OBS Studio";
+                    detail: Prefs.setup.obs-detail;
+                }
+                Divider { }
+                CheckLine {
+                    state: Prefs.setup.plugin-state;
+                    title: "Plugin natif OBSControl";
+                    detail: Prefs.setup.plugin-detail;
+                    if Prefs.setup.plugin-state != "ok" : VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: Prefs.setup.plugin-installed ? "Réinstaller" : "Installer";
+                            enabled: !Prefs.busy && Prefs.setup.plugin-can-install;
+                            clicked => { Prefs.install-plugin(); }
+                        }
+                    }
+                }
+                Divider { }
+                CheckLine {
+                    state: Prefs.setup.ws-ok ? "ok" : "warn";
+                    title: "Serveur WebSocket d'OBS";
+                    detail: Prefs.setup.ws-detail;
+                    if Prefs.setup.ws-can-enable : VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Activer";
+                            enabled: !Prefs.busy;
+                            clicked => { Prefs.enable-websocket(); }
+                        }
+                    }
+                }
+                Divider { }
+                CheckLine {
+                    state: Prefs.setup.claude-code;
+                    title: "Claude Code";
+                    detail: Prefs.setup.claude-code-detail;
+                    if Prefs.setup.claude-cli : VerticalLayout {
+                        alignment: center;
+                        Button {
+                            variant: Prefs.setup.claude-code == "ok" ? "outline" : "default";
+                            text: Prefs.setup.claude-code == "ok" ? "Réenregistrer" : "Enregistrer";
+                            enabled: !Prefs.busy;
+                            clicked => { Prefs.register-claude-code(); }
+                        }
+                    }
+                }
+                Divider { }
+                CheckLine {
+                    state: Prefs.setup.claude-desktop ? "ok" : "off";
+                    title: "Claude Desktop";
+                    detail: Prefs.setup.claude-desktop-detail;
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            variant: "outline";
+                            text: Prefs.setup.claude-desktop ? "Réenregistrer" : "Enregistrer";
+                            enabled: !Prefs.busy;
+                            clicked => { Prefs.register-claude-desktop(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        Section {
+            title: "Claude";
+            description: "Le chat de l'application et les réponses du bot passent par l'API Anthropic, facturée à l'usage.";
+            SecretField {
+                label: "Clé API Anthropic";
+                hint: "Chiffrée par Windows, jamais réaffichée.";
+                is-set: Prefs.anthropic-key-set;
+                placeholder: "sk-ant-...";
+                save(value) => { Prefs.set-anthropic-key(value); }
+            }
+            Field {
+                label: "Modèle du chat";
+                Select {
+                    options: Prefs.models;
+                    value: Prefs.chat-model;
+                    label: "Modèle du chat";
+                    selected(value) => { Prefs.set-chat-model(value); }
+                }
+            }
+        }
+
+        Section {
+            title: "Plateformes";
+            Field {
+                label: "ID client Twitch";
+                hint: "Application publique créée sur dev.twitch.tv. Les comptes se connectent dans la page Bot Twitch.";
+                TextField {
+                    text: Prefs.twitch-client-id;
+                    label: "ID client Twitch";
+                    committed(value) => { Prefs.set-twitch-client-id(value); }
+                }
+            }
+            Divider { }
+            Text {
+                text: "YouTube est facultatif : le multistream n'a besoin que de la clé de stream. Ces réglages servent à changer le titre du direct depuis ici ou via Claude. Il faut un identifiant OAuth « Application de bureau » sur la console Google Cloud, avec l'API YouTube Data v3 activée.";
+                color: Theme.muted-foreground;
+                font-size: Theme.text-xs;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Link {
+                    text: "Ouvrir la console Google Cloud";
+                    font-size: Theme.text-xs;
+                    clicked => { App.open-url("https://console.cloud.google.com/apis/credentials"); }
+                }
+            }
+            Field {
+                label: "ID client Google";
+                TextField {
+                    text: Prefs.youtube-client-id;
+                    label: "ID client Google";
+                    committed(value) => { Prefs.set-youtube-client-id(value); }
+                }
+            }
+            SecretField {
+                label: "Secret client Google";
+                is-set: Prefs.youtube-secret-set;
+                save(value) => { Prefs.set-youtube-secret(value); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                if Prefs.youtube-connected : VerticalLayout {
+                    alignment: center;
+                    Badge { variant: "success"; text: "Compte YouTube connecté"; }
+                }
+                if Prefs.youtube-connected : Button {
+                    variant: "ghost";
+                    text: "Déconnecter";
+                    clicked => { Prefs.youtube-disconnect(); }
+                }
+                if !Prefs.youtube-connected : Button {
+                    variant: "outline";
+                    text: "Connecter mon compte YouTube";
+                    enabled: Prefs.youtube-client-id != "" && Prefs.youtube-secret-set && !Prefs.busy;
+                    clicked => { Prefs.youtube-connect(); }
+                }
+            }
+        }
+
+        Section {
+            ToggleRow {
+                checked: Prefs.launch-with-obs;
+                label: "Lancer OBSControl automatiquement avec OBS";
+                hint: "Passe par le plugin : l'application démarre discrètement dans la zone de notification, sans ouvrir de fenêtre.";
+                toggled(value) => { Prefs.set-launch-with-obs(value); }
+            }
+        }
+
+        Text {
+            text: "OBSControl " + App.version + " · application native (Rust et Slint)";
+            color: Theme.subtle-foreground;
+            font-size: Theme.text-xs;
+            horizontal-alignment: center;
+        }
+    }
+}

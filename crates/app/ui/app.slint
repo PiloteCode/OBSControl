@@ -1,0 +1,139 @@
+// Fenêtre principale d'OBSControl.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ToastStack } from "layout.slint";
+import { Sidebar, SplashLayer, SplashBackdrop, CommandPalette, NavPage } from "shell.slint";
+import { App, Dash, Multi, Alerts, Bot, Claude, Prefs, Choices } from "state.slint";
+import { DashboardPage } from "pages/dashboard.slint";
+import { MultistreamPage } from "pages/multistream.slint";
+import { AlertsPage } from "pages/alerts.slint";
+import { BotPage } from "pages/bot.slint";
+import { ChatPage } from "pages/chat.slint";
+import { SettingsPage } from "pages/settings.slint";
+import { Dialogs } from "dialogs.slint";
+
+export { App, Dash, Multi, Alerts, Bot, Claude, Prefs, Choices, Theme }
+
+// Courte apparition à chaque changement de page : fondu et glissement de 6 px.
+component PageFrame inherits Rectangle {
+    property <float> shown: Theme.reduced-motion ? 1 : 0;
+    init => { self.shown = 1; }
+    animate shown { duration: Theme.slow; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    opacity: shown;
+    y: 6px * (1 - shown);
+    @children
+}
+
+export component AppWindow inherits Window {
+    title: "OBSControl";
+    icon: @image-url("../assets/app-icon.png");
+    min-width: 1100px;
+    min-height: 700px;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    background: Theme.background;
+    default-font-family: Theme.sans;
+    default-font-size: 13px;
+
+    property <[NavPage]> pages: [
+        { id: "dashboard", label: "Direct", icon: Icons.layout-dashboard-thin },
+        { id: "multistream", label: "Multistream", icon: Icons.cast-thin },
+        { id: "alerts", label: "Alertes et widgets", icon: Icons.bell-thin },
+        { id: "bot", label: "Bot Twitch", icon: Icons.bot-thin },
+        { id: "chat", label: "Claude", icon: Icons.message-square-thin },
+        { id: "settings", label: "Réglages", icon: Icons.settings-thin },
+    ];
+
+    // Raccourcis clavier : Ctrl+K ouvre la palette.
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                App.palette-open = !App.palette-open;
+                return accept;
+            }
+            return reject;
+        }
+
+        if App.splash : SplashBackdrop {
+            status: App.splash-status;
+            fade: splash.status-fade;
+        }
+
+        // L'interface s'ouvre depuis le logo : un cercle qui grandit, centré sur lui.
+        clipper := Rectangle {
+            property <length> radius: splash.reveal-radius;
+            x: App.splash ? 28px - radius : 0;
+            y: App.splash ? 26px - radius : 0;
+            width: App.splash ? 2 * radius : root.width;
+            height: App.splash ? 2 * radius : root.height;
+            border-radius: App.splash ? radius : 0;
+            clip: App.splash;
+
+            Rectangle {
+                x: -clipper.x;
+                y: -clipper.y;
+                width: root.width;
+                height: root.height;
+                background: Theme.background;
+
+                HorizontalLayout {
+                    Sidebar {
+                        pages: root.pages;
+                        current: App.page;
+                        navigate(id) => { App.navigate(id); }
+                        search => { App.palette-open = true; }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        Rectangle {
+                            y: splash.content-offset;
+                            // Le chat reste en place pour garder la conversation et sa position.
+                            ChatPage {
+                                visible: App.page == "chat";
+                            }
+                            if App.page == "dashboard" : PageFrame {
+                                DashboardPage { }
+                            }
+                            if App.page == "multistream" : PageFrame {
+                                MultistreamPage { }
+                            }
+                            if App.page == "alerts" : PageFrame {
+                                AlertsPage { }
+                            }
+                            if App.page == "bot" : PageFrame {
+                                BotPage { }
+                            }
+                            if App.page == "settings" : PageFrame {
+                                SettingsPage { }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        splash := SplashLayer {
+            active: App.splash;
+            ready: App.splash-ready;
+            status: App.splash-status;
+            finished => { App.splash-done(); }
+        }
+
+        Dialogs { }
+
+        if App.palette-open : CommandPalette {
+            pages: root.pages;
+            close => {
+                App.palette-open = false;
+                keys.focus();
+            }
+        }
+
+        ToastStack {
+            toasts: App.toasts;
+            dismiss(id) => { App.dismiss-toast(id); }
+        }
+    }
+}

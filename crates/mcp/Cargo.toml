@@ -1,0 +1,18 @@
+[package]
+name = "obscontrol-mcp"
+description = "Serveur MCP d'OBSControl (stdio) : OBS, multistream et bot pour Claude."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "obscontrol-mcp"
+path = "src/main.rs"
+
+[dependencies]
+obscontrol-obs.workspace = true
+obscontrol-tools.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

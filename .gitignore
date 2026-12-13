@@ -1,7 +1,10 @@
+# Compilation
+target/
 node_modules/
 dist/
 out/
 release/
+__pycache__/
 *.log
 
 # Plugin natif

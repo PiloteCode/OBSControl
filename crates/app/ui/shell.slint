@@ -1,0 +1,493 @@
+// Coquille : barre latérale, écran de chargement animé, palette de commandes.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Icon, StatusDot, TextField } from "widgets.slint";
+import { MorphShape } from "morph.slint";
+import { App, Dash } from "state.slint";
+
+export struct NavPage {
+    id: string,
+    label: string,
+    icon: image,
+}
+
+// Le logo : carré orange de 28 px, glyphe « radio ». Son centre (28, 26) sert de cible au chargement.
+export component BrandMark inherits Rectangle {
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.radius-lg;
+    background: Theme.brand;
+    Icon {
+        source: Icons.radio-bold;
+        size: 16px;
+        color: Theme.brand-foreground;
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <[NavPage]> pages;
+    in property <string> current;
+    callback navigate(string);
+    callback search();
+
+    width: 216px;
+    background: Theme.sidebar;
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.sidebar-border;
+    }
+
+    VerticalLayout {
+        // En-tête : logo et nom.
+        HorizontalLayout {
+            height: 48px;
+            padding-left: 14px;
+            padding-top: 4px;
+            spacing: 10px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                BrandMark { }
+            }
+            Text {
+                text: "OBSControl";
+                color: Theme.foreground;
+                font-size: 14px;
+                font-weight: 600;
+                letter-spacing: -0.2px;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 8px;
+            spacing: 2px;
+            vertical-stretch: 1;
+            alignment: start;
+            for page in root.pages : Rectangle {
+                property <bool> active: page.id == root.current;
+                height: 32px;
+                border-radius: Theme.radius-md;
+                background: active || nav-touch.has-hover ? Theme.sidebar-accent : transparent;
+                animate background { duration: Theme.fast; }
+                accessible-role: button;
+                accessible-label: page.label;
+                accessible-item-selected: active;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    spacing: 10px;
+                    Icon {
+                        source: page.icon;
+                        size: 16px;
+                        color: active || nav-touch.has-hover ? Theme.foreground : Theme.sidebar-foreground;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: page.label;
+                        color: active || nav-touch.has-hover ? Theme.foreground : Theme.sidebar-foreground;
+                        font-size: Theme.text-sm;
+                        font-weight: active ? 500 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                nav-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.navigate(page.id); }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.sidebar-border;
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            Rectangle {
+                height: 28px;
+                border-radius: Theme.radius-md;
+                background: search-touch.has-hover ? Theme.sidebar-accent : transparent;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    spacing: 6px;
+                    Icon {
+                        source: Icons.search;
+                        size: 12px;
+                        color: search-touch.has-hover ? Theme.foreground : Theme.subtle-foreground;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: "Recherche";
+                        color: search-touch.has-hover ? Theme.foreground : Theme.subtle-foreground;
+                        font-size: Theme.text-xs;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 18px;
+                            width: kbd.preferred-width + 8px;
+                            border-radius: Theme.radius-sm;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            kbd := Text {
+                                text: "Ctrl K";
+                                color: Theme.subtle-foreground;
+                                font-size: 10px;
+                                font-family: Theme.mono;
+                            }
+                        }
+                    }
+                }
+                search-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.search(); }
+                }
+            }
+            StatusDot {
+                tone: App.obs-state == "connected" ? "ok" : App.obs-state == "connecting" ? "warn" : "danger";
+                text: App.obs-state == "connected" ? "OBS connecté" : App.obs-state == "connecting" ? "Connexion à OBS" : "OBS absent";
+            }
+            StatusDot {
+                tone: App.bot-active ? "ok" : "off";
+                text: App.bot-active ? "Bot actif" : "Bot inactif";
+            }
+        }
+    }
+}
+
+// Écran de chargement : la forme se transforme en boucle pendant que l'application s'initialise,
+// puis devient le logo, rejoint sa place dans la barre latérale, et l'interface s'ouvre depuis lui.
+// Toujours présent dans la fenêtre (pour exposer ses valeurs), il ne dessine rien une fois terminé.
+export component SplashLayer inherits Rectangle {
+    in property <bool> active;
+    in property <bool> ready;
+    in property <string> status;
+    in property <length> target-x: 28px;
+    in property <length> target-y: 26px;
+    callback finished();
+
+    // Le carré occupe 72 % de l'image : c'est lui qui doit coïncider avec le logo (28 px).
+    property <length> mark-size: 128px;
+    property <float> square-ratio: 0.72;
+    property <bool> skip;
+
+    property <duration> now: active ? animation-tick() : 0ms;
+    property <duration> started;
+    property <int> phase: 0; // 0 boucle, 1 ouverture, 2 terminé
+    property <int> step: 0;
+    property <duration> step-start;
+    property <duration> open-start;
+
+    // Courbes de GSAP : power2 = cubique, power3 = quartique.
+    pure function in-out-cubic(p: float) -> float {
+        return p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2;
+    }
+    pure function in-out-quart(p: float) -> float {
+        return p < 0.5 ? 8 * p * p * p * p : 1 - pow(-2 * p + 2, 4) / 2;
+    }
+    pure function out-cubic(p: float) -> float {
+        return 1 - pow(1 - p, 3);
+    }
+    pure function out-quart(p: float) -> float {
+        return 1 - pow(1 - p, 4);
+    }
+    pure function progress(start: duration, delay: duration, length: duration) -> float {
+        return clamp((root.now - start - delay) / length, 0, 1);
+    }
+    // Forme atteinte à la fin d'une étape de la boucle : étoile, losange, rond.
+    pure function loop-shape(k: int) -> int {
+        return k < 0 ? 0 : mod(k, 3) == 0 ? 1 : mod(k, 3) == 1 ? 2 : 0;
+    }
+    // Chaque forme tourne jusqu'à un angle qui la laisse droite (étoile : multiples de 72°, losange : de 90°).
+    pure function loop-angle(k: int) -> angle {
+        return 360deg * floor(k / 3) + (mod(k, 3) == 0 ? 0deg : mod(k, 3) == 1 ? 144deg : 270deg);
+    }
+
+    property <float> loop-t: in-out-cubic(progress(step-start, 60ms, 500ms));
+    property <angle> rest-angle: loop-angle(step + 1);
+    property <angle> final-angle: ceil(rest-angle / 90deg) * 90deg + 90deg;
+    property <float> square-t: in-out-quart(progress(open-start, 0ms, 450ms));
+    property <float> glyph: phase >= 1 ? out-cubic(progress(open-start, 250ms, 250ms)) : 0;
+    out property <float> status-fade: phase >= 1 ? progress(open-start, 250ms, 200ms) : 0;
+    property <float> fly: phase >= 1 ? in-out-quart(progress(open-start, 530ms, 600ms)) : 0;
+    property <float> appear: out-quart(progress(started, 0ms, 450ms));
+
+    // Rayon du cercle qui découvre l'interface, et léger glissement du contenu.
+    out property <length> reveal-radius: !active ? 0 : phase >= 1 ? in-out-quart(progress(open-start, 1050ms, 600ms)) * sqrt(root.width * root.width / 1px / 1px + root.height * root.height / 1px / 1px) * 1px : 0;
+    out property <length> content-offset: active && phase >= 1 ? 12px * (1 - out-quart(progress(open-start, 1200ms, 500ms))) : 0;
+
+    init => {
+        root.started = animation-tick();
+        root.step-start = root.started;
+    }
+
+    Timer {
+        interval: 560ms;
+        running: root.active && root.phase == 0;
+        triggered => {
+            if (root.ready || root.skip) {
+                root.phase = 1;
+                root.open-start = animation-tick();
+            } else {
+                root.step += 1;
+                root.step-start = animation-tick();
+            }
+        }
+    }
+
+    Timer {
+        interval: 1700ms;
+        running: root.active && root.phase == 1;
+        triggered => {
+            root.phase = 2;
+            root.finished();
+        }
+    }
+
+    // Réglage « réduire les animations » : un simple fondu.
+    Timer {
+        interval: 150ms;
+        running: root.active && Theme.reduced-motion && (root.ready || root.skip);
+        triggered => {
+            root.phase = 2;
+            root.finished();
+        }
+    }
+
+    if root.active && root.phase < 2 : Rectangle {
+        // Un clic accélère l'ouverture.
+        TouchArea {
+            clicked => { root.skip = true; }
+        }
+
+        mark := Rectangle {
+            width: root.mark-size;
+            height: root.mark-size;
+            property <length> center-x: root.width / 2;
+            property <length> center-y: root.height / 2;
+            x: center-x + (root.target-x - center-x) * root.fly - self.width / 2;
+            y: center-y + (root.target-y - center-y) * root.fly - self.height / 2;
+            opacity: root.appear;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: (0.6 + 0.4 * root.appear) * (1 + (28 / (128 * root.square-ratio) - 1) * root.fly);
+
+            MorphShape {
+                width: parent.width;
+                height: parent.height;
+                fill: Theme.brand;
+                from: root.phase >= 1 ? root.loop-shape(root.step) : root.loop-shape(root.step - 1);
+                to: root.phase >= 1 ? 3 : root.loop-shape(root.step);
+                t: root.phase >= 1 ? root.square-t : root.loop-t;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-rotation: root.phase >= 1
+                    ? root.rest-angle + (root.final-angle - root.rest-angle) * root.square-t
+                    : root.loop-angle(root.step) + (root.loop-angle(root.step + 1) - root.loop-angle(root.step)) * root.loop-t;
+            }
+            Icon {
+                source: Icons.radio-bold;
+                size: parent.width * 0.4114;
+                color: Theme.brand-foreground;
+                opacity: root.glyph;
+            }
+        }
+    }
+}
+
+// Fond et texte d'état du chargement, sous l'interface qui s'ouvre.
+export component SplashBackdrop inherits Rectangle {
+    in property <string> status;
+    in property <float> fade;
+    background: Theme.background;
+    Text {
+        y: parent.height / 2 + 84px;
+        width: parent.width;
+        text: root.status;
+        horizontal-alignment: center;
+        color: Theme.subtle-foreground;
+        font-size: Theme.text-xs;
+        font-family: Theme.mono;
+        letter-spacing: 0.4px;
+        opacity: 1 - root.fade;
+    }
+}
+
+export struct PaletteEntry {
+    kind: string,
+    id: string,
+    label: string,
+    icon: image,
+}
+
+// Palette de commandes (Ctrl+K) : aller à une page ou changer de scène sans la souris.
+export component CommandPalette inherits Rectangle {
+    in property <[NavPage]> pages;
+    callback close();
+    property <string> query;
+    property <int> selected: 0;
+    property <float> shown: 0;
+    init => {
+        self.shown = 1;
+        field.focus();
+    }
+    animate shown { duration: 150ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+    pure function matches(label: string) -> bool {
+        // Pas de « contains » en Slint : le texte contient la recherche si la retirer le change.
+        return root.query == "" || label.to-lowercase().replace-all(root.query.to-lowercase(), "") != label.to-lowercase();
+    }
+
+    background: Theme.overlay.with-alpha(0.6 * shown);
+    TouchArea {
+        clicked => { root.close(); }
+    }
+
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close();
+                return accept;
+            }
+            return reject;
+        }
+        panel := Rectangle {
+            x: (root.width - self.width) / 2;
+            y: root.height * 0.18;
+            width: min(576px, root.width - 32px);
+            height: min(self.preferred-height, root.height * 0.7);
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.background;
+            opacity: root.shown;
+            transform-origin: { x: self.width / 2, y: 0 };
+            transform-scale: Theme.reduced-motion ? 1 : 0.98 + 0.02 * root.shown;
+            drop-shadow-blur: 30px;
+            drop-shadow-offset-y: 10px;
+            drop-shadow-color: #00000080;
+            clip: true;
+            TouchArea { }
+            VerticalLayout {
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    height: 46px;
+                    spacing: 8px;
+                    Icon {
+                        source: Icons.search;
+                        size: 16px;
+                        color: Theme.muted-foreground;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    field := TextInput {
+                        text <=> root.query;
+                        color: Theme.foreground;
+                        font-size: Theme.text-sm;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accessible-label: "Aller à une page, changer de scène";
+                        edited => { root.selected = 0; }
+                        Text {
+                            visible: root.query == "";
+                            text: "Aller à une page, changer de scène...";
+                            color: Theme.subtle-foreground;
+                            font-size: Theme.text-sm;
+                            vertical-alignment: center;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: Theme.border;
+                }
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 1px;
+                    Text {
+                        text: "Pages";
+                        color: Theme.subtle-foreground;
+                        font-size: 11px;
+                        font-weight: 500;
+                        height: 26px;
+                        vertical-alignment: center;
+                    }
+                    for page in root.pages : Rectangle {
+                        visible: root.matches(page.label);
+                        height: self.visible ? 34px : 0;
+                        border-radius: Theme.radius-md;
+                        background: page-touch.has-hover ? Theme.accent : transparent;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            spacing: 10px;
+                            Icon {
+                                source: page.icon;
+                                size: 16px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: page.label;
+                                color: Theme.foreground;
+                                font-size: Theme.text-sm;
+                                vertical-alignment: center;
+                            }
+                        }
+                        page-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                App.navigate(page.id);
+                                root.close();
+                            }
+                        }
+                    }
+                    if Dash.scenes.length > 0 && App.obs-state == "connected" : Text {
+                        text: "Scènes";
+                        color: Theme.subtle-foreground;
+                        font-size: 11px;
+                        font-weight: 500;
+                        height: 26px;
+                        vertical-alignment: center;
+                    }
+                    for scene in App.obs-state == "connected" ? Dash.scenes : [] : Rectangle {
+                        visible: root.matches(scene);
+                        height: self.visible ? 34px : 0;
+                        border-radius: Theme.radius-md;
+                        background: scene-touch.has-hover ? Theme.accent : transparent;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            spacing: 10px;
+                            Icon {
+                                source: Icons.clapperboard-thin;
+                                size: 16px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: scene;
+                                color: Theme.foreground;
+                                font-size: Theme.text-sm;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        scene-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                Dash.set-scene(scene);
+                                root.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

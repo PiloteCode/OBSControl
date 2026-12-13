@@ -48,6 +48,6 @@ const output = {
 	})),
 };
 
-const target = join(root, 'packages', 'core', 'src', 'obs', 'protocol-data.json');
+const target = join(root, 'crates', 'obs', 'src', 'protocol-data.json');
 writeFileSync(target, `${JSON.stringify(output)}\n`);
 console.log(`${output.requests.length} requêtes, ${output.events.length} événements, ${output.enums.length} énumérations -> ${target}`);

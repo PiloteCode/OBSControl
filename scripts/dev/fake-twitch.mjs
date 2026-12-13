@@ -1,11 +1,12 @@
 // Faux Twitch pour les tests pilotés : comptes, API et événements, sur la machine locale.
 // Il permet d'exercer le vrai chemin de l'application sans toucher au vrai service.
 import { createServer } from 'node:http';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { WebSocketServer } = await import(pathToFileURL(join(root, 'packages', 'core', 'node_modules', 'ws', 'wrapper.mjs')).href);
+// Seule dépendance : le paquet ws (npm install --no-save ws).
+const { WebSocketServer } = await import('ws').catch(() => {
+	console.error('Paquet ws introuvable : lance « npm install --no-save ws » à la racine du dépôt.');
+	process.exit(1);
+});
 
 const BROADCASTER = { id: '100', login: 'pilote_production', display_name: 'Pilote_Production' };
 

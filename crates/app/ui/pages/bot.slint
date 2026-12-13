@@ -1,0 +1,632 @@
+// Bot Twitch : comptes, chat, commandes, messages automatiques, modération et réponses IA.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button, ConfirmButton, Icon, Badge, Switch, ToggleRow, Select, StatusDot, TextField, NumberField, TextArea, Link } from "../widgets.slint";
+import { PageHeader, ScrollArea, Section, SectionHeader, Notice, Tabs, Field } from "../layout.slint";
+import { App, Bot, Choices, Prefs, Moderation, AiConfig } from "../state.slint";
+
+component ClientIdSetup inherits Section {
+    title: "Relier le bot à Twitch";
+    property <string> client-id;
+    VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            Text { text: "1. Ouvre la"; color: Theme.muted-foreground; font-size: Theme.text-sm; }
+            Link {
+                text: "console développeur Twitch";
+                clicked => { App.open-url("https://dev.twitch.tv/console/apps/create"); }
+            }
+            Text { text: "et crée une application, avec un nom qui ne contient pas le mot Twitch."; color: Theme.muted-foreground; font-size: Theme.text-sm; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        Text { text: "2. URL de redirection : https://localhost. Catégorie : Chat Bot. Type de client : Public."; color: Theme.muted-foreground; font-size: Theme.text-sm; wrap: word-wrap; }
+        Text { text: "3. Copie l'ID client et colle-le ici. Aucun secret n'est nécessaire."; color: Theme.muted-foreground; font-size: Theme.text-sm; wrap: word-wrap; }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        TextField {
+            text <=> root.client-id;
+            placeholder: "ID client";
+            label: "ID client Twitch";
+        }
+        Button {
+            text: "Enregistrer";
+            enabled: root.client-id != "" && !Bot.busy;
+            clicked => { Bot.save-client-id(root.client-id); }
+        }
+    }
+}
+
+component AccountLine inherits HorizontalLayout {
+    in property <string> role;
+    in property <string> title;
+    in property <string> hint;
+    in property <string> account;
+    height: 44px;
+    spacing: 12px;
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        spacing: 8px;
+        alignment: start;
+        Text { text: root.title; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; vertical-alignment: center; }
+        if root.account != "" : VerticalLayout {
+            alignment: center;
+            Badge { variant: "success"; text: root.account; }
+        }
+        if root.account == "" : Text { text: root.hint; color: Theme.subtle-foreground; font-size: Theme.text-xs; vertical-alignment: center; overflow: elide; }
+    }
+    VerticalLayout {
+        alignment: center;
+        if root.account != "" : Button {
+            variant: "ghost";
+            size: "sm";
+            icon: Icons.log-out;
+            text: "Déconnecter";
+            clicked => { Bot.logout(root.role); }
+        }
+        if root.account == "" : Button {
+            variant: root.role == "broadcaster" ? "default" : "outline";
+            size: "sm";
+            icon: Icons.log-in;
+            text: "Connecter";
+            enabled: !Bot.busy;
+            clicked => { Bot.login(root.role); }
+        }
+    }
+}
+
+component AccountsCard inherits Section {
+    VerticalLayout {
+        AccountLine { role: "broadcaster"; title: "Ta chaîne"; hint: "requis"; account: Bot.broadcaster; }
+        Rectangle { height: 1px; background: Theme.border; }
+        AccountLine { role: "bot"; title: "Compte du bot"; hint: "facultatif : sinon le bot écrit en ton nom"; account: Bot.bot-account; }
+    }
+    if Bot.bot-account != "" : Text {
+        text: "Pour la modération, donne-lui le rôle de modérateur : /mod " + Bot.bot-account;
+        color: Theme.subtle-foreground;
+        font-size: Theme.text-xs;
+    }
+    if Bot.broadcaster != "" : VerticalLayout {
+        spacing: 12px;
+        Rectangle { height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            spacing: 16px;
+            StatusDot { tone: Bot.chat-connected ? "ok" : Bot.running ? "warn" : "off"; text: "Chat"; }
+            StatusDot { tone: Bot.events-connected ? "ok" : Bot.running ? "warn" : "off"; text: "Événements"; }
+            Rectangle { horizontal-stretch: 1; }
+            if Bot.running : Button {
+                variant: "outline";
+                icon: Icons.square;
+                text: "Arrêter le bot";
+                enabled: !Bot.busy;
+                clicked => { Bot.stop(); }
+            }
+            if !Bot.running : Button {
+                icon: Icons.play;
+                text: "Démarrer le bot";
+                enabled: !Bot.busy;
+                clicked => { Bot.start(); }
+            }
+        }
+    }
+    if Bot.last-error != "" : Notice { kind: "danger"; text: Bot.last-error; }
+}
+
+component LiveChat inherits VerticalLayout {
+    property <string> message;
+    spacing: 12px;
+    Rectangle {
+        height: 320px;
+        border-radius: Theme.radius-md;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.surface;
+        clip: true;
+        chat-flick := Flickable {
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            height: parent.height - 16px;
+            interactive: false;
+            // Reste collé en bas quand un message arrive.
+            property <length> overflow: max(0, self.content-height - self.height);
+            changed overflow => { self.content-y = -self.overflow; }
+            content-height: max(self.height, chat-lines.preferred-height);
+            chat-lines := VerticalLayout {
+                alignment: start;
+                spacing: 4px;
+                if Bot.chat.length == 0 : Text {
+                    text: Bot.chat-connected ? "Le chat apparaîtra ici." : "Démarre le bot pour voir le chat.";
+                    color: Theme.subtle-foreground;
+                    font-size: Theme.text-sm;
+                }
+                // Le texte des spectateurs est inséré comme texte brut : jamais interprété comme du Markdown.
+                for line in Bot.chat : StyledText {
+                    text: @markdown("<font color=\"\{line.color}\">\{line.name}</font>  \{line.text}");
+                    default-color: Theme.foreground;
+                    default-font-size: Theme.text-sm;
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        message-field := TextField {
+            text <=> root.message;
+            placeholder: "Écrire dans le chat...";
+            label: "Message à envoyer";
+            max-length: 500;
+            enabled: Bot.chat-connected;
+            accepted(text) => {
+                if (text != "") {
+                    Bot.say(text);
+                    root.message = "";
+                }
+            }
+        }
+        Button {
+            icon: Icons.send;
+            text: "Envoyer";
+            enabled: Bot.chat-connected && root.message != "" && !Bot.busy;
+            clicked => {
+                Bot.say(root.message);
+                root.message = "";
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Text { text: "Journal du bot"; color: Theme.muted-foreground; font-size: Theme.text-xs; font-weight: 500; }
+        Rectangle {
+            height: 112px;
+            border-radius: Theme.radius-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.surface;
+            clip: true;
+            log-flick := Flickable {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                height: parent.height - 16px;
+                interactive: false;
+                property <length> overflow: max(0, self.content-height - self.height);
+                changed overflow => { self.content-y = -self.overflow; }
+                content-height: max(self.height, log-lines.preferred-height);
+                log-lines := VerticalLayout {
+                    alignment: start;
+                    spacing: 2px;
+                    if Bot.logs.length == 0 : Text { text: "Rien à signaler."; color: Theme.subtle-foreground; font-size: Theme.text-xs; font-family: Theme.mono; }
+                    for entry in Bot.logs : Text {
+                        text: entry.time + "  " + entry.message;
+                        color: entry.level == "error" ? Theme.danger : entry.level == "warn" ? Theme.warning : Theme.muted-foreground;
+                        font-size: Theme.text-xs;
+                        font-family: Theme.mono;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Commands inherits VerticalLayout {
+    spacing: 16px;
+    Section {
+        SectionHeader {
+            title: "Commandes personnalisées";
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    size: "sm";
+                    icon: Icons.plus;
+                    text: "Nouvelle";
+                    clicked => { Bot.new-command(); }
+                }
+            }
+        }
+        if Bot.commands.length == 0 : Text {
+            text: "Aucune commande. Tes modérateurs peuvent aussi en créer depuis le chat avec " + Bot.prefix + "addcom.";
+            color: Theme.subtle-foreground;
+            font-size: Theme.text-sm;
+            wrap: word-wrap;
+        }
+        if Bot.commands.length > 0 : VerticalLayout {
+            HorizontalLayout {
+                height: 32px;
+                spacing: 12px;
+                Text { width: 120px; text: "Commande"; color: Theme.muted-foreground; font-size: Theme.text-xs; font-weight: 500; vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: "Réponse"; color: Theme.muted-foreground; font-size: Theme.text-xs; font-weight: 500; vertical-alignment: center; }
+                Text { width: 100px; text: "Permission"; color: Theme.muted-foreground; font-size: Theme.text-xs; font-weight: 500; vertical-alignment: center; }
+                Text { width: 60px; text: "Utilisée"; color: Theme.muted-foreground; font-size: Theme.text-xs; font-weight: 500; vertical-alignment: center; }
+                Text { width: 40px; text: "Active"; color: Theme.muted-foreground; font-size: Theme.text-xs; font-weight: 500; vertical-alignment: center; }
+                Rectangle { width: 64px; }
+            }
+            for command in Bot.commands : VerticalLayout {
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    height: 40px;
+                    spacing: 12px;
+                    Text { width: 120px; text: Bot.prefix + command.name; color: Theme.foreground; font-size: Theme.text-xs; font-family: Theme.mono; vertical-alignment: center; overflow: elide; }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: command.response != "" ? command.response : command.actions > 0 ? command.actions + " action(s) OBS" : "";
+                        color: command.response != "" ? Theme.foreground : Theme.subtle-foreground;
+                        font-size: Theme.text-sm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text { width: 100px; text: command.permission; color: Theme.muted-foreground; font-size: Theme.text-sm; vertical-alignment: center; }
+                    Text { width: 60px; text: command.count; color: Theme.muted-foreground; font-size: Theme.text-sm; vertical-alignment: center; }
+                    VerticalLayout {
+                        width: 40px;
+                        alignment: center;
+                        Switch {
+                            checked: command.enabled;
+                            label: "Activer " + command.name;
+                            toggled(value) => { Bot.set-command-enabled(command.name, value); }
+                        }
+                    }
+                    HorizontalLayout {
+                        width: 64px;
+                        spacing: 2px;
+                        alignment: end;
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                variant: "ghost";
+                                size: "icon-sm";
+                                icon: Icons.pencil;
+                                tooltip: "Modifier " + command.name;
+                                clicked => { Bot.edit-command(command.name); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            ConfirmButton {
+                                variant: "ghost";
+                                size: "sm";
+                                idle-icon: Icons.trash-2;
+                                confirm-text: "Supprimer ?";
+                                tooltip: "Supprimer " + command.name;
+                                confirmed => { Bot.remove-command(command.name); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Section {
+        title: "Commandes intégrées";
+        VerticalLayout {
+            for builtin[index] in Bot.builtins : VerticalLayout {
+                if index > 0 : Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    height: 38px;
+                    spacing: 12px;
+                    Text { width: 120px; text: Bot.prefix + builtin.name; color: Theme.foreground; font-size: Theme.text-xs; font-family: Theme.mono; vertical-alignment: center; }
+                    Text { horizontal-stretch: 1; text: builtin.description; color: Theme.muted-foreground; font-size: Theme.text-sm; vertical-alignment: center; overflow: elide; }
+                    Text { width: 100px; text: builtin.permission; color: Theme.muted-foreground; font-size: Theme.text-sm; vertical-alignment: center; }
+                    VerticalLayout {
+                        width: 40px;
+                        alignment: center;
+                        Switch {
+                            checked: builtin.enabled;
+                            label: "Activer " + builtin.name;
+                            toggled(value) => { Bot.set-builtin-enabled(builtin.name, value); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Timers inherits Section {
+    title: "Messages automatiques";
+    description: "Rappels envoyés dans le chat à intervalle régulier.";
+    property <string> message;
+    property <int> interval: 15;
+    property <int> lines: 5;
+
+    if Bot.timers.length > 0 : VerticalLayout {
+        for timer[index] in Bot.timers : VerticalLayout {
+            if index > 0 : Rectangle { height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: timer.message; color: Theme.foreground; font-size: Theme.text-sm; wrap: word-wrap; }
+                    Text { text: timer.summary; color: Theme.subtle-foreground; font-size: Theme.text-xs; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        checked: timer.enabled;
+                        label: "Activer ce message";
+                        toggled(value) => { Bot.set-timer-enabled(timer.id, value); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ConfirmButton {
+                        variant: "ghost";
+                        size: "sm";
+                        idle-icon: Icons.trash-2;
+                        confirm-text: "Supprimer ?";
+                        tooltip: "Supprimer ce message";
+                        confirmed => { Bot.remove-timer(timer.id); }
+                    }
+                }
+            }
+        }
+    }
+    Field {
+        label: "Nouveau message";
+        TextArea {
+            height: 64px;
+            text <=> root.message;
+            placeholder: "Rejoins le Discord : ...";
+            max-length: 500;
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Field {
+            label: "Intervalle (min)";
+            width: 160px;
+            horizontal-stretch: 0;
+            NumberField { value: root.interval; minimum: 1; committed(value) => { root.interval = value; } }
+        }
+        Field {
+            label: "Messages du chat requis";
+            width: 180px;
+            horizontal-stretch: 0;
+            NumberField { value: root.lines; minimum: 0; committed(value) => { root.lines = value; } }
+        }
+        VerticalLayout {
+            alignment: end;
+            Button {
+                icon: Icons.plus;
+                text: "Ajouter";
+                enabled: root.message != "" && !Bot.busy;
+                clicked => {
+                    Bot.add-timer(root.message, root.interval, root.lines);
+                    root.message = "";
+                    root.interval = 15;
+                    root.lines = 5;
+                }
+            }
+        }
+    }
+}
+
+component ModerationRule inherits VerticalLayout {
+    in property <string> title;
+    in-out property <bool> enabled;
+    in-out property <bool> delete;
+    callback changed-rule();
+    spacing: 12px;
+    Rectangle { height: 1px; background: Theme.border; }
+    HorizontalLayout {
+        spacing: 12px;
+        ToggleRow {
+            checked <=> root.enabled;
+            label: root.title;
+            strong: true;
+            toggled => { root.changed-rule(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Select {
+            width: 208px;
+            horizontal-stretch: 0;
+            label: "Sanction : " + root.title;
+            options: Choices.sanctions;
+            value: root.delete ? "delete" : "timeout";
+            selected(value) => {
+                root.delete = value == "delete";
+                root.changed-rule();
+            }
+        }
+    }
+    // Le contenu reste en place (pas de @children dans un « if ») : il se replie quand la règle est coupée.
+    Rectangle {
+        height: root.enabled ? inner.preferred-height : 0;
+        visible: root.enabled;
+        clip: true;
+        inner := VerticalLayout {
+            width: parent.width;
+            @children
+        }
+    }
+}
+
+component ModerationTab inherits Section {
+    property <Moderation> m: Bot.moderation;
+    function save() {
+        Bot.save-moderation(root.m);
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        ToggleRow {
+            checked <=> root.m.enabled;
+            label: "Modération automatique";
+            strong: true;
+            toggled => { root.save(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text { text: "Streamer et modérateurs ne sont jamais sanctionnés"; color: Theme.subtle-foreground; font-size: Theme.text-xs; vertical-alignment: center; }
+    }
+    if root.m.enabled : VerticalLayout {
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+                ToggleRow { checked <=> root.m.exempt-vip; label: "Exempter les VIP"; toggled => { root.save(); } }
+                ToggleRow { checked <=> root.m.escalate; label: "Sanctions croissantes en cas de récidive"; toggled => { root.save(); } }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+                ToggleRow { checked <=> root.m.exempt-subscribers; label: "Exempter les abonnés"; toggled => { root.save(); } }
+                ToggleRow { checked <=> root.m.warn-in-chat; label: "Prévenir dans le chat"; toggled => { root.save(); } }
+            }
+        }
+        Field {
+            label: "Durée d'exclusion (s)";
+            max-width: 240px;
+            NumberField { value: root.m.timeout-sec; minimum: 1; committed(value) => { root.m.timeout-sec = value; root.save(); } }
+        }
+        ModerationRule {
+            title: "Liens";
+            enabled <=> root.m.links.enabled;
+            delete <=> root.m.links.delete;
+            changed-rule => { root.save(); }
+            Field {
+                label: "Domaines autorisés";
+                hint: "Séparés par des espaces. !permit pseudo autorise un lien ponctuel.";
+                TextField { text <=> root.m.allow-domains; committed => { root.save(); } }
+            }
+        }
+        ModerationRule {
+            title: "Mots interdits";
+            enabled <=> root.m.banned.enabled;
+            delete <=> root.m.banned.delete;
+            changed-rule => { root.save(); }
+            Field {
+                label: "Mots";
+                hint: "Un par ligne. Sans tenir compte de la casse ni des accents. Mots entiers.";
+                TextArea { height: 80px; text <=> root.m.words; committed => { root.save(); } }
+            }
+        }
+        ModerationRule {
+            title: "Majuscules excessives";
+            enabled <=> root.m.caps.enabled;
+            delete <=> root.m.caps.delete;
+            changed-rule => { root.save(); }
+            HorizontalLayout {
+                spacing: 12px;
+                Field { label: "À partir de (lettres)"; NumberField { value: root.m.caps.a; minimum: 1; committed(value) => { root.m.caps.a = value; root.save(); } } }
+                Field { label: "Seuil (%)"; NumberField { value: root.m.caps.b; minimum: 1; maximum: 100; committed(value) => { root.m.caps.b = value; root.save(); } } }
+            }
+        }
+        ModerationRule {
+            title: "Symboles excessifs";
+            enabled <=> root.m.symbols.enabled;
+            delete <=> root.m.symbols.delete;
+            changed-rule => { root.save(); }
+            HorizontalLayout {
+                spacing: 12px;
+                Field { label: "À partir de (caractères)"; NumberField { value: root.m.symbols.a; minimum: 1; committed(value) => { root.m.symbols.a = value; root.save(); } } }
+                Field { label: "Seuil (%)"; NumberField { value: root.m.symbols.b; minimum: 1; maximum: 100; committed(value) => { root.m.symbols.b = value; root.save(); } } }
+            }
+        }
+        ModerationRule {
+            title: "Répétitions";
+            enabled <=> root.m.repetition.enabled;
+            delete <=> root.m.repetition.delete;
+            changed-rule => { root.save(); }
+            HorizontalLayout {
+                spacing: 12px;
+                Field { label: "Répétitions tolérées"; NumberField { value: root.m.repetition.a; minimum: 2; committed(value) => { root.m.repetition.a = value; root.save(); } } }
+                Field { label: "Sur une durée de (s)"; NumberField { value: root.m.repetition.b; minimum: 1; committed(value) => { root.m.repetition.b = value; root.save(); } } }
+            }
+        }
+    }
+}
+
+component AiTab inherits Section {
+    property <AiConfig> ai: Bot.ai;
+    function save() {
+        Bot.save-ai(root.ai);
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        ToggleRow {
+            checked <=> root.ai.enabled;
+            label: "Réponses IA dans le chat";
+            strong: true;
+            toggled => { root.save(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Icon { source: Icons.sparkles-thin; size: 16px; color: Theme.subtle-foreground; y: (parent.height - self.height) / 2; }
+    }
+    Text {
+        text: "Le bot répond à !ask et aux mentions. Il n'a accès à rien d'autre qu'au texte du chat : quoi qu'un spectateur écrive, il ne peut ni toucher à OBS ni agir sur la chaîne, et ses réponses passent par les filtres (liens, mots interdits).";
+        color: Theme.muted-foreground;
+        font-size: Theme.text-sm;
+        wrap: word-wrap;
+    }
+    if !Bot.anthropic-key-set : Notice {
+        kind: "warning";
+        text: "Il faut une clé API Anthropic (Réglages). Les réponses du bot sont facturées à l'usage ; le plafond ci-dessous limite la dépense.";
+        action: "Ouvrir les réglages";
+        action-clicked => { App.navigate("settings"); }
+    }
+    if root.ai.enabled : VerticalLayout {
+        spacing: 14px;
+        Field {
+            label: "Modèle";
+            hint: "Pour de courtes réponses de chat, Haiku coûte bien moins cher qu'Opus.";
+            Select { options: Prefs.models; value: root.ai.model; label: "Modèle"; selected(value) => { root.ai.model = value; root.save(); } }
+        }
+        Field {
+            label: "Personnalité";
+            TextArea { height: 96px; text <=> root.ai.persona; max-length: 4000; committed => { root.save(); } }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Field { label: "Délai par personne (s)"; NumberField { value: root.ai.cooldown-user; minimum: 0; committed(value) => { root.ai.cooldown-user = value; root.save(); } } }
+            Field { label: "Délai global (s)"; NumberField { value: root.ai.cooldown-global; minimum: 0; committed(value) => { root.ai.cooldown-global = value; root.save(); } } }
+            Field { label: "Plafond par heure"; NumberField { value: root.ai.max-per-hour; minimum: 1; committed(value) => { root.ai.max-per-hour = value; root.save(); } } }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Field { label: "Permission"; Select { options: Choices.permissions; value: root.ai.permission; label: "Permission"; selected(value) => { root.ai.permission = value; root.save(); } } }
+            Field { label: "Messages de contexte"; NumberField { value: root.ai.context-messages; minimum: 0; maximum: 50; committed(value) => { root.ai.context-messages = value; root.save(); } } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        ToggleRow {
+            checked <=> root.ai.respond-to-mentions;
+            label: "Répondre quand on mentionne le bot";
+            toggled => { root.save(); }
+        }
+    }
+}
+
+export component BotPage inherits ScrollArea {
+    max-content-width: 896px;
+    PageHeader {
+        icon: Icons.bot-thin;
+        title: "Bot Twitch";
+        description: "Chat, commandes, messages automatiques, modération et réponses IA.";
+    }
+    VerticalLayout {
+        spacing: 16px;
+        if !Bot.client-id-set : ClientIdSetup { }
+        if Bot.client-id-set : AccountsCard { }
+        VerticalLayout {
+            Tabs {
+                tabs: [{ label: "Chat" }, { label: "Commandes" }, { label: "Messages auto" }, { label: "Modération" }, { label: "IA" }];
+                current <=> Bot.tab;
+                changed-tab(index) => { Bot.tab-changed(index); }
+            }
+            Rectangle { height: 16px; }
+            if Bot.tab == 0 : LiveChat { }
+            if Bot.tab == 1 : Commands { }
+            if Bot.tab == 2 : Timers { }
+            if Bot.tab == 3 : ModerationTab { }
+            if Bot.tab == 4 : AiTab { }
+        }
+    }
+}

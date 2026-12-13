@@ -1,0 +1,561 @@
+// État de l'interface, tenu à jour par le moteur Rust, et actions qu'elle peut déclencher.
+// Aucune donnée secrète ne passe par ici : les clés entrent par les champs, elles ne ressortent jamais.
+import { Choice, } from "widgets.slint";
+import { ToastItem } from "layout.slint";
+
+// --- Coquille --------------------------------------------------------------
+
+export global App {
+    in-out property <string> page: "dashboard";
+    in property <string> obs-state: "connecting";
+    in property <string> obs-error;
+    in property <bool> bot-active;
+    in property <[ToastItem]> toasts;
+    // Fenêtre de dialogue ouverte : "", "destination", "main-stream", "rule", "trim", "command", "templates", "device-code".
+    in-out property <string> dialog;
+    in-out property <bool> palette-open;
+    // Écran de chargement.
+    in-out property <bool> splash: false;
+    in property <string> splash-status: "Chargement";
+    in property <bool> splash-ready;
+    in property <string> version;
+    callback navigate(string);
+    callback dismiss-toast(int);
+    callback open-url(string);
+    callback copy(string);
+    callback splash-done();
+}
+
+// --- Direct ----------------------------------------------------------------
+
+export struct OutputRow {
+    id: string,
+    name: string,
+    platform: string,
+    state: string,
+    rate: string,
+    error: string,
+    main: bool,
+}
+
+export struct AudioRow {
+    name: string,
+    volume-db: float,
+    muted: bool,
+}
+
+export struct Star {
+    login: string,
+    name: string,
+    initials: string,
+    avatar: image,
+}
+
+export struct StatValue {
+    value: string,
+    bad: bool,
+}
+
+export global Dash {
+    in property <bool> ready;
+    in property <bool> live;
+    in property <string> uptime: "00:00:00";
+    in property <bool> recording;
+    in property <string> record-time;
+    in property <string> current-scene;
+    in property <[string]> scenes;
+    in property <[OutputRow]> outputs;
+    in property <string> main-service: "OBS";
+    in property <StatValue> cpu;
+    in property <StatValue> fps;
+    in property <StatValue> memory;
+    in property <StatValue> drop-render;
+    in property <StatValue> drop-encode;
+    in property <StatValue> drop-network;
+    in property <string> poll-error;
+    in property <string> missing-keys;
+    in property <bool> plugin-loaded: true;
+    in property <bool> busy;
+    in property <[AudioRow]> audio;
+    in property <[Star]> present;
+    callback set-scene(string);
+    callback start-stream();
+    callback stop-stream();
+    callback toggle-record();
+    callback set-volume(string, float);
+    callback set-mute(string, bool);
+}
+
+// --- Multistream -----------------------------------------------------------
+
+export struct Destination {
+    id: string,
+    name: string,
+    platform: string,
+    server: string,
+    has-key: bool,
+    enabled: bool,
+    shared: bool,
+    video-bitrate: int,
+    state: string,
+    last-error: string,
+    warning: string,
+    rate: string,
+    uptime: string,
+    dropped: int,
+}
+
+export struct DestinationForm {
+    id: string,
+    name: string,
+    platform: string,
+    server: string,
+    key: string,
+    enabled: bool,
+    shared: bool,
+    video-encoder: string,
+    video-bitrate: int,
+    audio-bitrate: int,
+    keyint-sec: int,
+    preset: string,
+    width: int,
+    height: int,
+}
+
+export struct MainStream {
+    active: bool,
+    service: string,
+    server: string,
+    has-key: bool,
+    rate: string,
+    codec: string,
+    dropped: int,
+    keyint-warning: string,
+}
+
+export global Multi {
+    in property <bool> plugin-loaded: true;
+    in property <MainStream> main;
+    in property <[Destination]> destinations;
+    in property <[Choice]> encoders;
+    in property <string> twitch-server;
+    in property <string> youtube-server;
+    in-out property <DestinationForm> form;
+    in property <bool> busy;
+    callback new-destination();
+    callback edit-destination(string);
+    callback save-destination(DestinationForm);
+    callback remove-destination(string);
+    callback toggle-destination(string, bool);
+    callback set-enabled(string, bool);
+    callback import-key(string, string);
+    callback save-main(string, string, string);
+    callback import-main(string);
+}
+
+// --- Alertes et widgets ----------------------------------------------------
+
+export struct Person {
+    login: string,
+    name: string,
+    initials: string,
+    avatar: image,
+    has-sound: bool,
+    sound-file: string,
+    sound-path: string,
+    volume: float,
+    unknown: bool,
+}
+
+export struct RuleRow {
+    id: string,
+    name: string,
+    enabled: bool,
+    viewer: bool,
+    summary: string,
+    here: int,
+    has-media: bool,
+    musics: int,
+    people: [Person],
+    more: int,
+}
+
+export struct RuleForm {
+    id: string,
+    name: string,
+    viewer: bool,
+    cooldown-min: string,
+    only-live: bool,
+    keywords: string,
+    permission: string,
+    cooldown-sec: int,
+    label: string,
+    duration: int,
+    message: string,
+    chat-message: string,
+    media-path: string,
+    media-file: string,
+    sound-path: string,
+    sound-file: string,
+    sound-volume: float,
+}
+
+export struct EventRow {
+    kind: string,
+    label: string,
+    enabled: bool,
+    message: string,
+    media-file: string,
+    sound-path: string,
+    sound-file: string,
+}
+
+export struct WidgetRow {
+    id: string,
+    name: string,
+    url: string,
+}
+
+export struct WidgetDraft {
+    id: string,
+    name: string,
+    html: string,
+    css: string,
+    js: string,
+    width: int,
+    height: int,
+    url: string,
+}
+
+export struct TemplateRow {
+    id: string,
+    name: string,
+    description: string,
+}
+
+// Aperçu natif d'une alerte, joué dans l'application quand une alerte part.
+export struct AlertPreview {
+    serial: int,
+    kind: string,
+    name: string,
+    detail: string,
+    message: string,
+    avatar: image,
+    duration-ms: int,
+}
+
+export struct TrimState {
+    title: string,
+    loading: bool,
+    duration: float,
+    start: float,
+    end: float,
+    playing: bool,
+    playhead: float,
+    saving: bool,
+}
+
+export global Alerts {
+    in property <[RuleRow]> rules;
+    in property <[Star]> present;
+    // stopped, missing-scope, error, active
+    in property <string> presence-kind;
+    in property <string> presence-text;
+    in property <[EventRow]> events;
+    in property <bool> auto-shoutout;
+    in property <string> alerts-url;
+    in property <string> chat-url;
+    in property <[WidgetRow]> widgets;
+    in-out property <WidgetDraft> widget;
+    in property <bool> widget-dirty;
+    in property <[TemplateRow]> templates;
+    in property <AlertPreview> preview;
+    in property <string> playing-sound;
+    in-out property <RuleForm> rule;
+    in property <[Person]> people;
+    in property <[Choice]> cooldowns;
+    in-out property <TrimState> trim;
+    // Forme d'onde : 200 barres, de 0 à 1.
+    in property <[float]> trim-bars;
+    in-out property <bool> trim-open;
+    in property <bool> busy;
+    in-out property <int> tab: 0;
+    in property <[Choice]> scene-options;
+    in property <image> widget-preview;
+    in property <string> widget-preview-note;
+    callback tab-changed(int);
+
+    callback new-rule(bool);
+    callback edit-rule(string);
+    callback save-rule(RuleForm);
+    callback remove-rule(string);
+    callback set-rule-enabled(string, bool);
+    callback test-rule(string, string);
+    callback add-people(string);
+    callback remove-person(string);
+    callback pick-person-sound(string, string);
+    callback recut-person-sound(string, string);
+    callback clear-person-sound(string);
+    callback set-person-volume(string, float);
+    callback pick-rule-media();
+    callback pick-rule-sound();
+    callback recut-rule-sound();
+    callback toggle-sound(string, float);
+    callback set-preview-volume(string, float);
+
+    callback set-event-enabled(string, bool);
+    callback set-event-message(string, string);
+    callback pick-event-media(string);
+    callback clear-event-media(string);
+    callback pick-event-sound(string);
+    callback clear-event-sound(string);
+    callback test-event(string);
+    callback set-auto-shoutout(bool);
+    callback add-overlay(string, string);
+
+    callback select-widget(string);
+    callback edit-widget(WidgetDraft);
+    callback save-widget();
+    callback remove-widget(string);
+    callback create-from-template(string);
+    callback add-widget-to-scene(string, string);
+    callback test-follow();
+
+    callback trim-set(float, float);
+    callback trim-play();
+    callback trim-save();
+    callback trim-cancel();
+}
+
+// --- Bot Twitch --------------------------------------------------------------
+
+export struct ChatLine {
+    name: string,
+    color: color,
+    text: string,
+}
+
+export struct LogLine {
+    time: string,
+    level: string,
+    message: string,
+}
+
+export struct CommandRow {
+    name: string,
+    response: string,
+    permission: string,
+    count: int,
+    enabled: bool,
+    actions: int,
+}
+
+export struct BuiltinRow {
+    name: string,
+    description: string,
+    permission: string,
+    enabled: bool,
+}
+
+export struct TimerRow {
+    id: string,
+    message: string,
+    summary: string,
+    enabled: bool,
+}
+
+export struct CommandForm {
+    editing: bool,
+    name: string,
+    response: string,
+    permission: string,
+    cooldown-global: int,
+    cooldown-user: int,
+    aliases: string,
+}
+
+export struct RuleSettings {
+    enabled: bool,
+    delete: bool,
+    a: int,
+    b: int,
+}
+
+export struct Moderation {
+    enabled: bool,
+    exempt-vip: bool,
+    exempt-subscribers: bool,
+    escalate: bool,
+    warn-in-chat: bool,
+    timeout-sec: int,
+    links: RuleSettings,
+    allow-domains: string,
+    banned: RuleSettings,
+    words: string,
+    caps: RuleSettings,
+    symbols: RuleSettings,
+    repetition: RuleSettings,
+}
+
+export struct AiConfig {
+    enabled: bool,
+    model: string,
+    persona: string,
+    respond-to-mentions: bool,
+    permission: string,
+    cooldown-user: int,
+    cooldown-global: int,
+    max-per-hour: int,
+    context-messages: int,
+}
+
+export global Bot {
+    in property <bool> client-id-set;
+    in property <string> broadcaster;
+    in property <string> bot-account;
+    in property <bool> running;
+    in property <bool> chat-connected;
+    in property <bool> events-connected;
+    in property <string> last-error;
+    in property <string> device-code;
+    in property <string> verification-uri;
+    in property <[ChatLine]> chat;
+    in property <[LogLine]> logs;
+    in property <string> prefix: "!";
+    in property <[CommandRow]> commands;
+    in property <[BuiltinRow]> builtins;
+    in property <[TimerRow]> timers;
+    in property <Moderation> moderation;
+    in property <AiConfig> ai;
+    in property <bool> anthropic-key-set;
+    in-out property <CommandForm> command;
+    in property <bool> busy;
+    in-out property <int> tab: 0;
+    callback tab-changed(int);
+
+    callback save-client-id(string);
+    callback login(string);
+    callback logout(string);
+    callback start();
+    callback stop();
+    callback say(string);
+    callback new-command();
+    callback edit-command(string);
+    callback save-command(CommandForm);
+    callback remove-command(string);
+    callback set-command-enabled(string, bool);
+    callback set-builtin-enabled(string, bool);
+    callback add-timer(string, int, int);
+    callback set-timer-enabled(string, bool);
+    callback remove-timer(string);
+    callback save-moderation(Moderation);
+    callback save-ai(AiConfig);
+}
+
+// --- Claude --------------------------------------------------------------------
+
+export struct ChatItem {
+    // user, assistant, tool, approval, error
+    kind: string,
+    id: string,
+    text: string,
+    title: string,
+    name: string,
+    input: string,
+    result: string,
+    // pending, done, error (outil) ; pending, approved, refused (validation)
+    state: string,
+    image: image,
+}
+
+export global Claude {
+    in property <bool> ready: true;
+    in property <bool> busy;
+    in property <bool> auto;
+    in property <[ChatItem]> items;
+    in property <[string]> suggestions: [
+        "Fais-moi un point complet avant mon live",
+        "Montre-moi ce que voient les spectateurs",
+        "Pourquoi je perds des images ?",
+        "Crée un widget avec mes stars présentes",
+    ];
+    callback send(string);
+    callback stop();
+    callback reset();
+    callback respond(string, bool);
+    callback set-auto(bool);
+}
+
+// --- Réglages ------------------------------------------------------------------
+
+export struct Setup {
+    loaded: bool,
+    obs-installed: bool,
+    obs-detail: string,
+    obs-running: bool,
+    plugin-state: string,
+    plugin-detail: string,
+    plugin-can-install: bool,
+    plugin-installed: bool,
+    ws-ok: bool,
+    ws-detail: string,
+    ws-can-enable: bool,
+    claude-code: string,
+    claude-code-detail: string,
+    claude-cli: bool,
+    claude-desktop: bool,
+    claude-desktop-detail: string,
+}
+
+export global Prefs {
+    in property <Setup> setup;
+    in property <string> twitch-client-id;
+    in property <string> youtube-client-id;
+    in property <string> chat-model;
+    in property <bool> launch-with-obs;
+    in property <bool> anthropic-key-set;
+    in property <bool> youtube-secret-set;
+    in property <bool> youtube-connected;
+    in property <[Choice]> models;
+    in property <bool> busy;
+    callback install-plugin();
+    callback enable-websocket();
+    callback register-claude-code();
+    callback register-claude-desktop();
+    callback set-anthropic-key(string);
+    callback set-youtube-secret(string);
+    callback set-twitch-client-id(string);
+    callback set-youtube-client-id(string);
+    callback set-chat-model(string);
+    callback set-launch-with-obs(bool);
+    callback youtube-connect();
+    callback youtube-disconnect();
+}
+
+export global Choices {
+    out property <[Choice]> permissions: [
+        { value: "everyone", label: "Tout le monde" },
+        { value: "subscriber", label: "Abonnés" },
+        { value: "vip", label: "VIP" },
+        { value: "moderator", label: "Modérateurs" },
+        { value: "broadcaster", label: "Streamer" },
+    ];
+    out property <[Choice]> sanctions: [
+        { value: "delete", label: "Effacer le message" },
+        { value: "timeout", label: "Exclure temporairement" },
+    ];
+    out property <[Choice]> platforms: [
+        { value: "youtube", label: "YouTube" },
+        { value: "twitch", label: "Twitch" },
+        { value: "custom", label: "Autre (RTMP)" },
+    ];
+    out property <[Choice]> main-platforms: [
+        { value: "twitch", label: "Twitch" },
+        { value: "youtube", label: "YouTube" },
+        { value: "custom", label: "Autre (RTMP)" },
+    ];
+    out property <[Choice]> encoder-modes: [
+        { value: "shared", label: "Partagé avec le stream principal (recommandé)" },
+        { value: "dedicated", label: "Dédié (autre débit ou résolution)" },
+    ];
+}

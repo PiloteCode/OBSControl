@@ -1,0 +1,773 @@
+// Composants de base, à la manière de shadcn/ui : boutons, champs, interrupteurs, curseurs, listes, badges.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+
+export struct Choice {
+    value: string,
+    label: string,
+}
+
+// Icône Lucide teintée, toujours carrée.
+export component Icon inherits Image {
+    in property <length> size: 16px;
+    in property <color> color: Theme.foreground;
+    width: size;
+    height: size;
+    colorize: color;
+    image-fit: contain;
+}
+
+export component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.muted-foreground;
+    width: size;
+    height: size;
+    Image {
+        source: Icons.loader-circle;
+        width: root.size;
+        height: root.size;
+        colorize: root.tint;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-rotation: Theme.reduced-motion ? 0deg : mod(animation-tick() / 1ms, 800) / 800 * 360deg;
+    }
+}
+
+// variant : default, brand, destructive, outline, secondary, ghost, link
+// size : sm, md, lg, icon, icon-sm
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <string> variant: "default";
+    in property <string> size: "md";
+    in property <bool> enabled: true;
+    in property <bool> loading: false;
+    // Bouton à bascule (sourdine...) : teinte de l'icône quand il est actif.
+    in property <color> icon-tint: transparent;
+    in property <string> tooltip;
+    in property <length> font-size: size == "sm" ? Theme.text-xs : Theme.text-sm;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    property <bool> icon-only: size == "icon" || size == "icon-sm";
+    property <color> fg: variant == "default" ? Theme.primary-foreground
+        : variant == "brand" ? Theme.brand-foreground
+        : variant == "destructive" ? #ffffff
+        : variant == "ghost" ? (touch.has-hover ? Theme.foreground : Theme.muted-foreground)
+        : Theme.foreground;
+
+    height: size == "sm" || size == "icon-sm" ? 28px : size == "lg" ? 36px : 32px;
+    min-width: icon-only ? self.height : 0;
+    border-radius: Theme.radius-md;
+    border-width: variant == "outline" ? 1px : 0;
+    border-color: Theme.border;
+    opacity: enabled ? 1 : 0.5;
+    background: variant == "default" ? (touch.has-hover ? Theme.primary.with-alpha(0.9) : Theme.primary)
+        : variant == "brand" ? (touch.has-hover ? Theme.brand.with-alpha(0.9) : Theme.brand)
+        : variant == "destructive" ? (touch.has-hover ? Theme.destructive.with-alpha(0.9) : Theme.destructive)
+        : variant == "secondary" ? (touch.has-hover ? Theme.secondary.with-alpha(0.8) : Theme.secondary)
+        : variant == "link" ? transparent
+        : (touch.has-hover && enabled ? Theme.accent : transparent);
+    animate background { duration: Theme.fast; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: text != "" ? text : tooltip;
+    accessible-action-default => { if (enabled) { clicked(); } }
+
+    HorizontalLayout {
+        padding-left: icon-only ? 0 : size == "sm" ? 10px : size == "lg" ? 16px : 12px;
+        padding-right: self.padding-left;
+        spacing: 6px;
+        alignment: center;
+        if loading : Spinner { size: 14px; tint: root.fg; y: (parent.height - self.height) / 2; }
+        if !loading && root.icon.width > 0 : Icon {
+            source: root.icon;
+            size: root.size == "sm" || root.size == "icon-sm" ? 14px : 16px;
+            color: root.icon-tint != transparent ? root.icon-tint : root.fg;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.text != "" : Text {
+            text: root.text;
+            color: root.fg;
+            font-size: root.font-size;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled && !root.loading;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Action importante : un premier clic arme le bouton, le second confirme.
+export component ConfirmButton inherits Button {
+    in property <string> confirm-text: "Confirmer ?";
+    in property <string> idle-text;
+    in property <image> idle-icon;
+    callback confirmed();
+    property <bool> armed: false;
+    text: armed ? confirm-text : idle-text;
+    icon: armed ? Icons.check : idle-icon;
+    clicked => {
+        if (armed) {
+            armed = false;
+            confirmed();
+        } else {
+            armed = true;
+        }
+    }
+    Timer {
+        interval: 4s;
+        running: root.armed;
+        triggered => { root.armed = false; }
+    }
+}
+
+// Champ de saisie d'une ligne. `committed` part avec Entrée ou en quittant le champ, si la valeur a changé.
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in property <bool> enabled: true;
+    in property <bool> mono: false;
+    in property <bool> invalid: false;
+    in property <int> max-length: 0;
+    in property <string> label;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    callback committed(string);
+    property <string> focus-value;
+
+    height: 32px;
+    min-width: 60px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: invalid ? Theme.danger : input.has-focus ? Theme.border-strong : Theme.input;
+    background: transparent;
+    opacity: enabled ? 1 : 0.5;
+    animate border-color { duration: Theme.fast; }
+
+    // Anneau de focus, discret.
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius-md + 3px;
+        border-width: 2px;
+        border-color: input.has-focus ? Theme.ring.with-alpha(0.25) : transparent;
+        animate border-color { duration: Theme.fast; }
+    }
+
+    if root.text == "" : Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.subtle-foreground;
+        font-size: Theme.text-sm;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text <=> root.text;
+        enabled: root.enabled;
+        color: Theme.foreground;
+        font-size: Theme.text-sm;
+        font-family: root.mono ? Theme.mono : Theme.sans;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
+        selection-background-color: Theme.foreground.with-alpha(0.18);
+        selection-foreground-color: Theme.foreground;
+        accessible-label: root.label != "" ? root.label : root.placeholder;
+        edited => {
+            if (root.max-length > 0 && self.text.character-count > root.max-length) {
+                self.text = root.focus-value;
+            }
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted(self.text);
+            if (self.text != root.focus-value) {
+                root.focus-value = self.text;
+                root.committed(self.text);
+            }
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                root.focus-value = self.text;
+            } else if (self.text != root.focus-value) {
+                root.focus-value = self.text;
+                root.committed(self.text);
+            }
+        }
+    }
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    public function clear() {
+        root.text = "";
+        root.focus-value = "";
+    }
+}
+
+// Nombre appliqué en quittant le champ. Une saisie hors limites revient à la dernière valeur valable.
+export component NumberField inherits Rectangle {
+    in property <float> value;
+    in property <float> minimum: -1000000000;
+    in property <float> maximum: 1000000000;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <bool> decimals: false;
+    callback committed(float);
+    property <string> shown: decimals ? round(value * 10) / 10 : round(value);
+
+    height: 32px;
+    min-width: 60px;
+    horizontal-stretch: 1;
+
+    field := TextField {
+        width: 100%;
+        text: root.shown;
+        enabled: root.enabled;
+        label: root.label;
+        committed(text) => {
+            if (text.is-float() && text.to-float() >= root.minimum && text.to-float() <= root.maximum) {
+                root.committed(text.to-float());
+            } else {
+                self.text = root.shown;
+            }
+        }
+    }
+
+    changed shown => {
+        field.text = root.shown;
+    }
+}
+
+// Zone de texte sur plusieurs lignes, avec défilement.
+export component TextArea inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in property <bool> mono: false;
+    in property <string> label;
+    in property <int> max-length: 0;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback committed(string);
+    // Entrée envoie (comme un chat) au lieu d'aller à la ligne ; Maj+Entrée va à la ligne.
+    in property <bool> enter-submits: false;
+    callback submitted(string);
+    property <string> focus-value;
+
+    preferred-height: 64px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.border-strong : Theme.input;
+    opacity: enabled ? 1 : 0.5;
+    clip: true;
+    animate border-color { duration: Theme.fast; }
+
+    if root.text == "" : Text {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        text: root.placeholder;
+        color: Theme.subtle-foreground;
+        font-size: Theme.text-sm;
+        wrap: word-wrap;
+    }
+
+    flick := Flickable {
+        x: 10px;
+        y: 7px;
+        width: parent.width - 16px;
+        height: parent.height - 14px;
+        content-width: self.width - 4px;
+        content-height: max(self.height, input.preferred-height);
+
+        input := TextInput {
+            width: flick.content-width;
+            height: max(flick.height, self.preferred-height);
+            text <=> root.text;
+            enabled: root.enabled;
+            color: Theme.foreground;
+            font-size: root.mono ? Theme.text-xs : Theme.text-sm;
+            font-family: root.mono ? Theme.mono : Theme.sans;
+            single-line: false;
+            wrap: word-wrap;
+            selection-background-color: Theme.foreground.with-alpha(0.18);
+            selection-foreground-color: Theme.foreground;
+            accessible-label: root.label != "" ? root.label : root.placeholder;
+            edited => {
+                if (root.max-length > 0 && self.text.character-count > root.max-length) {
+                    self.text = root.focus-value;
+                }
+                root.edited(self.text);
+            }
+            key-pressed(event) => {
+                if (root.enter-submits && event.text == Key.Return && !event.modifiers.shift) {
+                    root.submitted(self.text);
+                    return accept;
+                }
+                return reject;
+            }
+            // Garde le curseur visible pendant la frappe.
+            cursor-position-changed(position) => {
+                if (position.y + flick.content-y < 0) {
+                    flick.content-y = -position.y;
+                } else if (position.y + 20px + flick.content-y > flick.height) {
+                    flick.content-y = min(0, flick.height - position.y - 20px);
+                }
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    root.focus-value = self.text;
+                } else if (self.text != root.focus-value) {
+                    root.focus-value = self.text;
+                    root.committed(self.text);
+                }
+            }
+        }
+    }
+
+    public function focus-input() {
+        input.focus();
+    }
+}
+
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+
+    width: 32px;
+    height: 18px;
+    border-radius: 9px;
+    background: checked ? Theme.primary : Theme.input;
+    opacity: enabled ? 1 : 0.5;
+    animate background { duration: Theme.fast; easing: ease-out; }
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-label: label;
+    accessible-action-default => { if (enabled) { root.checked = !root.checked; root.toggled(root.checked); } }
+
+    thumb := Rectangle {
+        width: 14px;
+        height: 14px;
+        y: 2px;
+        x: root.checked ? 16px : 2px;
+        border-radius: 7px;
+        background: Theme.background;
+        animate x { duration: Theme.fast; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component ToggleRow inherits HorizontalLayout {
+    in-out property <bool> checked;
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> enabled: true;
+    in property <bool> strong: false;
+    in property <bool> small: false;
+    callback toggled(bool);
+    spacing: 10px;
+    alignment: start;
+
+    VerticalLayout {
+        alignment: center;
+        Switch {
+            checked <=> root.checked;
+            enabled: root.enabled;
+            label: root.label;
+            toggled(value) => { root.toggled(value); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.small ? Theme.muted-foreground : Theme.foreground;
+            font-size: root.small ? Theme.text-xs : Theme.text-sm;
+            font-weight: root.strong ? 500 : 400;
+            wrap: word-wrap;
+            TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.checked = !root.checked;
+                    root.toggled(root.checked);
+                }
+            }
+        }
+        if root.hint != "" : Text {
+            text: root.hint;
+            color: Theme.subtle-foreground;
+            font-size: Theme.text-xs;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback moved(float);
+    callback released(float);
+
+    property <float> ratio: (value - minimum) / max(0.0001, maximum - minimum);
+    height: 16px;
+    min-width: 48px;
+    horizontal-stretch: 1;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: round(value);
+    accessible-value-minimum: minimum;
+    accessible-value-maximum: maximum;
+
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.secondary;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.ratio;
+            border-radius: 2px;
+            background: Theme.foreground.with-alpha(0.7);
+        }
+    }
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        y: (parent.height - self.height) / 2;
+        x: (parent.width - self.width) * root.ratio;
+        border-radius: 6px;
+        background: Theme.foreground;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: touch.has-hover ? 6px : 0;
+        drop-shadow-color: #00000080;
+    }
+
+    function set-from(x: length) {
+        if (!root.enabled) {
+            return;
+        }
+        let raw = root.minimum + clamp(x / root.width, 0, 1) * (root.maximum - root.minimum);
+        let snapped = round(raw / root.step) * root.step;
+        if (snapped != root.value) {
+            root.value = snapped;
+            root.moved(snapped);
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.set-from(self.mouse-x);
+            } else if (event.kind == PointerEventKind.up) {
+                root.released(root.value);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.set-from(self.mouse-x);
+            }
+        }
+        scroll-event(event) => {
+            if (!root.enabled) {
+                return reject;
+            }
+            let next = clamp(root.value + (event.delta-y > 0 ? root.step : -root.step), root.minimum, root.maximum);
+            root.value = next;
+            root.moved(next);
+            root.released(next);
+            return accept;
+        }
+    }
+}
+
+// Liste déroulante.
+export component Select inherits Rectangle {
+    in property <[Choice]> options;
+    in-out property <string> value;
+    in property <string> placeholder: "Choisir";
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback selected(string);
+
+    // Slint n'a pas de boucle dans les expressions : le libellé courant est relevé par la liste cachée ci-dessous.
+    property <string> found-value;
+    property <string> found-label;
+    property <string> shown: found-value == value ? found-label : "";
+
+    height: 32px;
+    min-width: 80px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.input;
+    background: touch.has-hover && enabled ? Theme.accent.with-alpha(0.5) : transparent;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: combobox;
+    accessible-label: label;
+    accessible-value: shown;
+    animate background { duration: Theme.fast; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            text: root.shown != "" ? root.shown : root.placeholder;
+            color: root.shown != "" ? Theme.foreground : Theme.subtle-foreground;
+            font-size: Theme.text-sm;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Icon {
+            source: Icons.chevron-down;
+            size: 14px;
+            color: Theme.muted-foreground;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    for option in root.options : Rectangle {
+        width: 0;
+        height: 0;
+        visible: false;
+        if option.value == root.value : Rectangle {
+            init => {
+                root.found-value = option.value;
+                root.found-label = option.label;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: max(root.width, 160px);
+        height: min(320px, root.options.length * 30px + 10px);
+        Rectangle {
+            background: Theme.popover;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #00000066;
+            clip: true;
+            Flickable {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: parent.height - 8px;
+                content-height: root.options.length * 30px;
+                for option[index] in root.options : Rectangle {
+                    y: index * 30px;
+                    height: 30px;
+                    border-radius: Theme.radius-sm;
+                    background: item-touch.has-hover ? Theme.accent : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 8px;
+                        Text {
+                            text: option.label;
+                            color: Theme.foreground;
+                            font-size: Theme.text-sm;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if option.value == root.value : Icon {
+                            source: Icons.check;
+                            size: 14px;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                    item-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.value = option.value;
+                            root.selected(option.value);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// variant : default, outline, success, warning, danger, info, twitch, youtube
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <string> variant: "default";
+    property <color> tone: variant == "success" ? Theme.success
+        : variant == "warning" ? Theme.warning
+        : variant == "danger" ? Theme.danger
+        : variant == "info" ? Theme.info
+        : variant == "twitch" ? Theme.twitch
+        : variant == "youtube" ? Theme.youtube
+        : variant == "outline" ? Theme.muted-foreground
+        : Theme.foreground;
+
+    height: 20px;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: variant == "default" || variant == "outline" ? Theme.border : tone.with-alpha(0.25);
+    background: variant == "default" ? Theme.secondary : variant == "outline" ? transparent : tone.with-alpha(0.1);
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 4px;
+        alignment: start;
+        if root.icon.width > 0 : Icon {
+            source: root.icon;
+            size: 12px;
+            color: root.tone;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: root.tone;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component PlatformBadge inherits Badge {
+    in property <string> platform;
+    text: platform == "twitch" ? "Twitch" : platform == "youtube" ? "YouTube" : "RTMP";
+    variant: platform == "twitch" ? "twitch" : platform == "youtube" ? "youtube" : "outline";
+}
+
+// Pastille de statut : un point coloré et un libellé, jamais la couleur seule.
+// tone : ok, warn, off, danger
+export component StatusDot inherits HorizontalLayout {
+    in property <string> tone: "off";
+    in property <string> text;
+    in property <bool> pulse: false;
+    spacing: 6px;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.tone == "ok" ? Theme.success : root.tone == "warn" ? Theme.warning : root.tone == "danger" ? Theme.danger : Theme.subtle-foreground;
+            // Comme animate-pulse : 2 s, opacité de 1 à 0,5.
+            opacity: root.pulse && !Theme.reduced-motion ? 0.75 + 0.25 * cos(mod(animation-tick() / 1ms, 2000) / 2000 * 360deg) : 1;
+        }
+    }
+    Text {
+        text: root.text;
+        color: Theme.muted-foreground;
+        font-size: Theme.text-xs;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component StreamState inherits StatusDot {
+    in property <string> state: "offline";
+    text: state == "starting" ? "Connexion" : state == "live" ? "En direct" : state == "reconnecting" ? "Reconnexion" : state == "stopping" ? "Arrêt" : state == "error" ? "Erreur" : "Hors ligne";
+    tone: state == "live" || state == "error" ? "danger" : state == "starting" || state == "reconnecting" || state == "stopping" ? "warn" : "off";
+    pulse: state == "live" || state == "reconnecting";
+}
+
+// Avatar rond : l'image si elle est là, sinon les initiales.
+export component Avatar inherits Rectangle {
+    in property <image> image;
+    // Initiales affichées tant qu'il n'y a pas de photo.
+    in property <string> initials;
+    in property <length> size: 24px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: Theme.secondary;
+    clip: true;
+    if root.image.width == 0 : Text {
+        text: root.initials.character-count > 0 ? root.initials : "?";
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Theme.muted-foreground;
+        font-size: max(8px, root.size * 0.38);
+        font-weight: 600;
+        overflow: clip;
+    }
+    if root.image.width > 0 : Image {
+        source: root.image;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+}
+
+// Ligne de séparation.
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+export component Link inherits Text {
+    callback clicked();
+    color: Theme.foreground;
+    font-size: Theme.text-sm;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: parent.color.with-alpha(0.6);
+    }
+}

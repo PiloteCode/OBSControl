@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = ["crates/obs", "crates/twitch", "crates/bot", "crates/tools", "crates/mcp", "crates/app"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/PiloteCode/OBSControl"
+
+[workspace.dependencies]
+obscontrol-obs = { path = "crates/obs" }
+obscontrol-twitch = { path = "crates/twitch" }
+obscontrol-bot = { path = "crates/bot" }
+obscontrol-tools = { path = "crates/tools" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["full"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "default-tls", "http2", "charset"] }
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+regex = "1"
+unicode-normalization = "0.1"
+url = "2"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[profile.dev.package."*"]
+opt-level = 2

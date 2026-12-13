@@ -1,0 +1,310 @@
+// Claude : le chat de l'application, avec les outils OBS et la validation des actions sensibles.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button, Icon, Spinner, ToggleRow, TextArea } from "../widgets.slint";
+import { PageHeader, Notice, EmptyState } from "../layout.slint";
+import { App, Claude, ChatItem } from "../state.slint";
+
+component ToolCard inherits Rectangle {
+    in property <ChatItem> item;
+    property <bool> open: item.state == "error" || item.image.width > 0;
+    max-width: 672px;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.surface;
+    VerticalLayout {
+        HorizontalLayout {
+            height: 32px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            if root.item.state == "pending" : VerticalLayout {
+                alignment: center;
+                Spinner { size: 14px; }
+            }
+            if root.item.state != "pending" : Icon {
+                source: root.item.state == "error" ? Icons.circle-alert : Icons.check;
+                size: 14px;
+                color: root.item.state == "error" ? Theme.danger : Theme.success;
+                y: (parent.height - self.height) / 2;
+            }
+            Text { text: root.item.title; color: Theme.foreground; font-size: Theme.text-sm; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            Text { text: root.item.name; color: Theme.subtle-foreground; font-size: Theme.text-xs; font-family: Theme.mono; vertical-alignment: center; }
+            Icon {
+                source: Icons.chevron-right;
+                size: 14px;
+                color: Theme.subtle-foreground;
+                y: (parent.height - self.height) / 2;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-rotation: root.open ? 90deg : 0deg;
+                animate transform-rotation { duration: Theme.fast; easing: ease-out; }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.open = !root.open; }
+            }
+        }
+        if root.open : VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 10px;
+            spacing: 8px;
+            if root.item.input != "" : Rectangle {
+                border-radius: Theme.radius-md;
+                background: Theme.background;
+                height: min(208px, input-text.preferred-height + 16px);
+                clip: true;
+                input-text := Text {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    text: root.item.input;
+                    color: Theme.muted-foreground;
+                    font-size: Theme.text-xs;
+                    font-family: Theme.mono;
+                    wrap: word-wrap;
+                }
+            }
+            if root.item.image.width > 0 : Image {
+                source: root.item.image;
+                height: 280px;
+                image-fit: contain;
+                horizontal-alignment: left;
+                accessible-role: image;
+                accessible-label: "Capture renvoyée par OBS";
+            }
+            if root.item.result != "" && root.item.image.width == 0 : Rectangle {
+                border-radius: Theme.radius-md;
+                background: Theme.background;
+                height: min(208px, result-text.preferred-height + 16px);
+                clip: true;
+                result-text := Text {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    text: root.item.result;
+                    color: Theme.muted-foreground;
+                    font-size: Theme.text-xs;
+                    font-family: Theme.mono;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+component ApprovalCard inherits Rectangle {
+    in property <ChatItem> item;
+    max-width: 672px;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.warning.with-alpha(0.25);
+    background: Theme.warning.with-alpha(0.1);
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Icon { source: Icons.shield-alert; size: 16px; color: Theme.warning; y: (parent.height - self.height) / 2; }
+            Text { text: "Claude veut : " + root.item.title; color: Theme.warning; font-size: Theme.text-sm; font-weight: 500; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        Text {
+            text: root.item.input;
+            color: Theme.muted-foreground;
+            font-size: Theme.text-xs;
+            font-family: Theme.mono;
+            wrap: word-wrap;
+        }
+        if root.item.state == "pending" : HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button {
+                size: "sm";
+                icon: Icons.check;
+                text: "Autoriser";
+                clicked => { Claude.respond(root.item.id, true); }
+            }
+            Button {
+                variant: "outline";
+                size: "sm";
+                icon: Icons.x;
+                text: "Refuser";
+                clicked => { Claude.respond(root.item.id, false); }
+            }
+        }
+        if root.item.state != "pending" : Text {
+            text: root.item.state == "approved" ? "Autorisé" : "Refusé";
+            color: Theme.muted-foreground;
+            font-size: Theme.text-xs;
+        }
+    }
+}
+
+export component ChatPage inherits Rectangle {
+    property <string> draft;
+
+    function send() {
+        if (root.draft != "" && !Claude.busy && Claude.ready) {
+            Claude.send(root.draft);
+            root.draft = "";
+        }
+    }
+
+    VerticalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        padding-top: 44px;
+        padding-bottom: 20px;
+        HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+            VerticalLayout {
+                max-width: 896px;
+                horizontal-stretch: 1;
+                PageHeader {
+                    icon: Icons.message-square-thin;
+                    title: "Claude";
+                    description: "Claude voit la sortie d'OBS et peut tout régler : scènes, sources, audio, multistream, bot, widgets.";
+                    VerticalLayout {
+                        alignment: start;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ToggleRow {
+                                checked: Claude.auto;
+                                label: "Ne pas demander de validation";
+                                small: true;
+                                toggled(value) => { Claude.set-auto(value); }
+                            }
+                            Button {
+                                variant: "ghost";
+                                size: "sm";
+                                icon: Icons.rotate-ccw;
+                                text: "Nouvelle conversation";
+                                clicked => { Claude.reset(); }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+                    log := Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: self.width;
+                        interactive: false;
+                        // Suit la réponse en cours, comme un terminal.
+                        property <length> overflow: max(0, self.content-height - self.height);
+                        changed overflow => { self.content-y = -self.overflow; }
+                        VerticalLayout {
+                            spacing: 10px;
+                            padding-right: 4px;
+                            alignment: start;
+                            if !Claude.ready : VerticalLayout {
+                                padding-top: 40px;
+                                EmptyState {
+                                    icon: Icons.key-round;
+                                    title: "Ce chat utilise une clé API Anthropic";
+                                    description: "Elle est facturée à l'usage. Sans clé, lance « claude » dans ton terminal : tu as les mêmes outils avec ton abonnement.";
+                                    Button {
+                                        variant: "outline";
+                                        text: "Ajouter une clé";
+                                        clicked => { App.navigate("settings"); }
+                                    }
+                                }
+                            }
+                            if Claude.ready && Claude.items.length == 0 : VerticalLayout {
+                                padding-top: 120px;
+                                FlexboxLayout {
+                                    spacing: 8px;
+                                    alignment: center;
+                                    for suggestion in Claude.suggestions : Button {
+                                        variant: "outline";
+                                        text: suggestion;
+                                        clicked => { Claude.send(suggestion); }
+                                    }
+                                }
+                            }
+                            for item in Claude.items : HorizontalLayout {
+                                alignment: item.kind == "user" ? end : start;
+                                if item.kind == "user" : Rectangle {
+                                    width: min(user-text.preferred-width, log.width * 0.8 - 24px) + 24px;
+                                    height: user-text.height + 16px;
+                                    border-radius: Theme.radius-lg;
+                                    background: Theme.secondary;
+                                    user-text := Text {
+                                        x: 12px;
+                                        y: 8px;
+                                        width: parent.width - 24px;
+                                        text: item.text;
+                                        color: Theme.foreground;
+                                        font-size: Theme.text-sm;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                if item.kind == "assistant" : Text {
+                                    width: min(self.preferred-width, log.width * 0.85);
+                                    text: item.text;
+                                    color: Theme.foreground;
+                                    font-size: Theme.text-sm;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                }
+                                if item.kind == "tool" : ToolCard {
+                                    item: item;
+                                    horizontal-stretch: 1;
+                                }
+                                if item.kind == "approval" : ApprovalCard {
+                                    item: item;
+                                    horizontal-stretch: 1;
+                                }
+                                if item.kind == "error" : Notice {
+                                    horizontal-stretch: 1;
+                                    kind: "danger";
+                                    text: item.text;
+                                }
+                            }
+                            if Claude.busy : HorizontalLayout {
+                                alignment: start;
+                                Spinner { size: 16px; }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-top: 12px;
+                    spacing: 8px;
+                    input := TextArea {
+                        height: 56px;
+                        text <=> root.draft;
+                        enabled: Claude.ready;
+                        enter-submits: true;
+                        placeholder: "Ex. : crée une scène « Pause » avec ma vidéo de pause en plein écran";
+                        label: "Message pour Claude";
+                        submitted => { root.send(); }
+                    }
+                    VerticalLayout {
+                        alignment: end;
+                        if Claude.busy : Button {
+                            variant: "outline";
+                            size: "lg";
+                            icon: Icons.square;
+                            text: "Arrêter";
+                            clicked => { Claude.stop(); }
+                        }
+                        if !Claude.busy : Button {
+                            size: "lg";
+                            icon: Icons.send;
+                            text: "Envoyer";
+                            enabled: root.draft != "" && Claude.ready;
+                            clicked => { root.send(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

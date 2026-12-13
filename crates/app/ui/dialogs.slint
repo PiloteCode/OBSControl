@@ -1,0 +1,752 @@
+// Fenêtres de dialogue, posées au-dessus de toute l'interface.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Button, Icon, Avatar, Select, Slider, ToggleRow, TextField, NumberField, TextArea, Spinner, Link, Choice } from "widgets.slint";
+import { Dialog, DialogFooter, Field } from "layout.slint";
+import { App, Multi, Alerts, Bot, Choices, Person } from "state.slint";
+
+component DestinationDialog inherits Dialog {
+    property <bool> editing: Multi.form.id != "";
+    title: editing ? "Modifier " + Multi.form.name : "Nouvelle destination";
+    description: "Elle partira avec le stream principal quand tu lanceras le direct.";
+    panel-width: 576px;
+
+    HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: "Plateforme";
+            Select {
+                options: Choices.platforms;
+                value: Multi.form.platform;
+                label: "Plateforme";
+                selected(value) => {
+                    // Le nom suit la plateforme tant qu'il n'a pas été personnalisé.
+                    if (!root.editing && (Multi.form.name == "YouTube" || Multi.form.name == "Twitch" || Multi.form.name == "Autre")) {
+                        Multi.form.name = value == "youtube" ? "YouTube" : value == "twitch" ? "Twitch" : "Autre";
+                    }
+                    Multi.form.platform = value;
+                    Multi.form.server = "";
+                }
+            }
+        }
+        Field {
+            label: "Nom";
+            TextField { text <=> Multi.form.name; label: "Nom"; }
+        }
+    }
+    Field {
+        label: "Serveur";
+        hint: Multi.form.platform == "custom" ? "" : "Laisse vide pour le serveur recommandé.";
+        TextField {
+            text <=> Multi.form.server;
+            label: "Serveur";
+            mono: true;
+            placeholder: Multi.form.platform == "youtube" ? Multi.youtube-server : Multi.form.platform == "twitch" ? Multi.twitch-server : "rtmp://serveur/app";
+        }
+    }
+    Field {
+        label: "Clé de stream";
+        hint: "Chiffrée sur cette machine. Jamais affichée, jamais envoyée à Claude.";
+        TextField {
+            text <=> Multi.form.key;
+            password: true;
+            label: "Clé de stream";
+            placeholder: root.editing ? "Laisse vide pour garder la clé actuelle" : "";
+        }
+    }
+    Field {
+        label: "Encodeur";
+        Select {
+            options: Choices.encoder-modes;
+            value: Multi.form.shared ? "shared" : "dedicated";
+            label: "Encodeur";
+            selected(value) => { Multi.form.shared = value == "shared"; }
+        }
+    }
+    if !Multi.form.shared : VerticalLayout {
+        spacing: 12px;
+        Field {
+            label: "Encodeur vidéo";
+            Select {
+                options: Multi.encoders;
+                value: Multi.form.video-encoder;
+                label: "Encodeur vidéo";
+                selected(value) => { Multi.form.video-encoder = value; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Field { label: "Débit vidéo (kb/s)"; NumberField { value: Multi.form.video-bitrate; minimum: 100; maximum: 200000; committed(value) => { Multi.form.video-bitrate = value; } } }
+            Field { label: "Débit audio (kb/s)"; NumberField { value: Multi.form.audio-bitrate; minimum: 32; maximum: 512; committed(value) => { Multi.form.audio-bitrate = value; } } }
+            Field { label: "Images clés (s)"; NumberField { value: Multi.form.keyint-sec; minimum: 1; maximum: 20; committed(value) => { Multi.form.keyint-sec = value; } } }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Field { label: "Largeur"; hint: "0 : pleine résolution"; NumberField { value: Multi.form.width; minimum: 0; committed(value) => { Multi.form.width = value; } } }
+            Field { label: "Hauteur"; NumberField { value: Multi.form.height; minimum: 0; committed(value) => { Multi.form.height = value; } } }
+            Field { label: "Préréglage"; hint: "ex. veryfast, p5"; TextField { text <=> Multi.form.preset; label: "Préréglage"; } }
+        }
+    }
+    ToggleRow {
+        checked <=> Multi.form.enabled;
+        label: "Démarre et s'arrête avec le stream principal";
+    }
+    DialogFooter {
+        Button { variant: "ghost"; text: "Annuler"; clicked => { root.close(); } }
+        Button {
+            text: root.editing ? "Enregistrer" : "Ajouter";
+            enabled: !Multi.busy && Multi.form.name != "";
+            loading: Multi.busy;
+            clicked => { Multi.save-destination(Multi.form); }
+        }
+    }
+}
+
+component MainStreamDialog inherits Dialog {
+    title: "Stream principal";
+    description: "Remplace la clé enregistrée dans OBS (Paramètres, Stream). L'ancienne n'est pas conservée.";
+    property <string> platform: "twitch";
+    property <string> key;
+    property <string> server;
+    Field {
+        label: "Plateforme";
+        Select { options: Choices.main-platforms; value <=> root.platform; label: "Plateforme"; }
+    }
+    if root.platform == "custom" : Field {
+        label: "Serveur";
+        TextField { text <=> root.server; label: "Serveur"; mono: true; placeholder: "rtmp://serveur/app"; }
+    }
+    Field {
+        label: "Clé de stream";
+        TextField { text <=> root.key; password: true; label: "Clé de stream"; }
+    }
+    DialogFooter {
+        spread: true;
+        if root.platform != "custom" : Button {
+            variant: "outline";
+            icon: Icons.download;
+            text: "Récupérer depuis mon compte";
+            enabled: !Multi.busy;
+            clicked => { Multi.import-main(root.platform); }
+        }
+        if root.platform == "custom" : Rectangle { }
+        HorizontalLayout {
+            spacing: 8px;
+            Button { variant: "ghost"; text: "Annuler"; clicked => { root.close(); } }
+            Button {
+                text: "Enregistrer";
+                enabled: !Multi.busy && root.key != "";
+                clicked => { Multi.save-main(root.platform, root.key, root.server); }
+            }
+        }
+    }
+}
+
+component ListenButton inherits Button {
+    in property <string> path;
+    in property <float> volume: 100;
+    in property <string> name;
+    variant: "ghost";
+    size: "icon-sm";
+    icon: Alerts.playing-sound == path ? Icons.square : Icons.play;
+    tooltip: (Alerts.playing-sound == path ? "Arrêter l'écoute : " : "Écouter : ") + name;
+    clicked => { Alerts.toggle-sound(path, volume); }
+}
+
+component PeopleEditor inherits VerticalLayout {
+    property <string> entry;
+    spacing: 8px;
+    function add() {
+        if (root.entry != "") {
+            Alerts.add-people(root.entry);
+            root.entry = "";
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        TextField {
+            text <=> root.entry;
+            label: "Ajouter des personnes";
+            placeholder: "Pseudos Twitch ou liens, séparés par des espaces";
+            accepted => { root.add(); }
+        }
+        Button {
+            variant: "outline";
+            icon: Icons.user-plus;
+            text: "Ajouter";
+            enabled: root.entry != "";
+            clicked => { root.add(); }
+        }
+    }
+    if Alerts.people.length > 0 : Rectangle {
+        height: min(208px, Alerts.people.length * 41px);
+        border-radius: Theme.radius-md;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.surface;
+        clip: true;
+        Flickable {
+            interactive: false;
+            VerticalLayout {
+                alignment: start;
+                for person[index] in Alerts.people : VerticalLayout {
+                    if index > 0 : Rectangle { height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        height: 40px;
+                        padding-left: 10px;
+                        padding-right: 4px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Avatar { image: person.avatar; initials: person.initials; size: 20px; }
+                        }
+                        Text {
+                            width: 128px;
+                            text: person.name;
+                            color: person.unknown ? Theme.warning : Theme.foreground;
+                            font-size: Theme.text-sm;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if person.has-sound : HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Icon { source: Icons.music; size: 12px; color: Theme.muted-foreground; y: (parent.height - self.height) / 2; }
+                            Text { text: person.sound-file; color: Theme.muted-foreground; font-size: Theme.text-xs; font-family: Theme.mono; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            VerticalLayout {
+                                alignment: center;
+                                ListenButton { path: person.sound-path; volume: person.volume; name: person.name; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Slider {
+                                    width: 64px;
+                                    horizontal-stretch: 0;
+                                    minimum: 0;
+                                    maximum: 100;
+                                    step: 5;
+                                    value: person.volume;
+                                    label: "Volume de la musique de " + person.name;
+                                    moved(value) => { Alerts.set-person-volume(person.login, value); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button { variant: "ghost"; size: "icon-sm"; icon: Icons.scissors; tooltip: "Recouper la musique de " + person.name; clicked => { Alerts.recut-person-sound(person.login, person.name); } }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button { variant: "ghost"; size: "icon-sm"; icon: Icons.x; tooltip: "Retirer la musique de " + person.name; clicked => { Alerts.clear-person-sound(person.login); } }
+                            }
+                        }
+                        if !person.has-sound : HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Text {
+                                text: Alerts.rule.sound-path != "" ? "Musique de la liste" : "Pas de musique";
+                                color: Theme.subtle-foreground;
+                                font-size: Theme.text-xs;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button { variant: "ghost"; size: "sm"; icon: Icons.music; text: "Sa musique"; clicked => { Alerts.pick-person-sound(person.login, person.name); } }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Button { variant: "ghost"; size: "icon-sm"; icon: Icons.trash-2; tooltip: "Retirer " + person.login; clicked => { Alerts.remove-person(person.login); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component RuleDialog inherits Dialog {
+    property <bool> viewer: Alerts.rule.viewer;
+    property <string> sound-label: viewer ? "Musique de la liste" : "Musique";
+    title: Alerts.rule.id != "" ? "Modifier " + Alerts.rule.name : viewer ? "Nouvelle liste" : "Nouvelle alerte par mot-clé";
+    description: viewer ? "L'alerte part quand une personne de la liste arrive sur le stream." : "L'alerte part quand un message du chat contient un de ces mots.";
+    panel-width: 672px;
+    closable: !Alerts.trim-open;
+
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 200px;
+        preferred-height: form.preferred-height;
+        clip: true;
+        Flickable {
+            interactive: false;
+            form := VerticalLayout {
+                alignment: start;
+                spacing: 14px;
+                padding-right: 6px;
+                Field {
+                    label: "Nom de la règle";
+                    TextField { text <=> Alerts.rule.name; label: "Nom de la règle"; max-length: 80; }
+                }
+                if root.viewer : VerticalLayout {
+                    spacing: 14px;
+                    Field {
+                        label: "Personnes surveillées";
+                        PeopleEditor { }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Field {
+                            label: "Nouvelle alerte pour la même personne après";
+                            Select { options: Alerts.cooldowns; value <=> Alerts.rule.cooldown-min; label: "Délai"; }
+                        }
+                        VerticalLayout {
+                            alignment: end;
+                            padding-bottom: 6px;
+                            horizontal-stretch: 1;
+                            ToggleRow { checked <=> Alerts.rule.only-live; label: "Seulement pendant le direct"; }
+                        }
+                    }
+                }
+                if !root.viewer : VerticalLayout {
+                    spacing: 14px;
+                    Field {
+                        label: "Mots-clés";
+                        hint: "Un par ligne. Sans tenir compte de la casse ni des accents.";
+                        TextArea { height: 72px; text <=> Alerts.rule.keywords; label: "Mots-clés"; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Field {
+                            label: "Qui peut la déclencher";
+                            Select { options: Choices.permissions; value <=> Alerts.rule.permission; label: "Permission"; }
+                        }
+                        Field {
+                            label: "Délai entre deux alertes (s)";
+                            NumberField { value: Alerts.rule.cooldown-sec; minimum: 0; committed(value) => { Alerts.rule.cooldown-sec = value; } }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Field {
+                        label: "Titre de l'alerte";
+                        TextField { text <=> Alerts.rule.label; label: "Titre de l'alerte"; max-length: 60; placeholder: "Une star est là"; }
+                    }
+                    Field {
+                        label: "Durée (s)";
+                        width: 120px;
+                        horizontal-stretch: 0;
+                        NumberField { value: Alerts.rule.duration; minimum: 1; maximum: 120; committed(value) => { Alerts.rule.duration = value; } }
+                    }
+                }
+                Field {
+                    label: "Message sous le pseudo";
+                    hint: "Variables : $(user) $(login) $(channel)";
+                    TextField { text <=> Alerts.rule.message; label: "Message sous le pseudo"; max-length: 200; }
+                }
+                Field {
+                    label: "Message dans le chat";
+                    hint: "Facultatif. Mêmes variables. Laisse vide pour rester discret.";
+                    TextField { text <=> Alerts.rule.chat-message; label: "Message dans le chat"; max-length: 500; }
+                }
+                Field {
+                    label: "Média";
+                    hint: "Vidéo (webm transparent conseillé, mp4, mov) ou image. Sans média, seule la carte s'affiche. Une vidéo garde son son, sauf si l'alerte a une musique.";
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            variant: "outline";
+                            icon: Icons.image-play;
+                            text: Alerts.rule.media-path != "" ? "Changer" : "Choisir un fichier";
+                            clicked => { Alerts.pick-rule-media(); }
+                        }
+                        if Alerts.rule.media-path != "" : Text {
+                            text: Alerts.rule.media-file;
+                            color: Theme.muted-foreground;
+                            font-size: Theme.text-xs;
+                            font-family: Theme.mono;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if Alerts.rule.media-path != "" : Button {
+                            variant: "ghost";
+                            text: "Retirer";
+                            clicked => {
+                                Alerts.rule.media-path = "";
+                                Alerts.rule.media-file = "";
+                            }
+                        }
+                    }
+                }
+                Field {
+                    label: root.sound-label;
+                    hint: root.viewer ? "Pour les personnes qui n'ont pas de musique à elles. Facultatif." : "Jouée à chaque alerte. Facultatif.";
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            variant: "outline";
+                            icon: Icons.music;
+                            text: Alerts.rule.sound-path != "" ? "Changer" : "Choisir une musique";
+                            clicked => { Alerts.pick-rule-sound(); }
+                        }
+                        if Alerts.rule.sound-path != "" : Text {
+                            text: Alerts.rule.sound-file;
+                            color: Theme.muted-foreground;
+                            font-size: Theme.text-xs;
+                            font-family: Theme.mono;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if Alerts.rule.sound-path != "" : VerticalLayout {
+                            alignment: center;
+                            ListenButton { path: Alerts.rule.sound-path; volume: Alerts.rule.sound-volume; name: root.sound-label; }
+                        }
+                        if Alerts.rule.sound-path != "" : VerticalLayout {
+                            alignment: center;
+                            Slider {
+                                width: 80px;
+                                horizontal-stretch: 0;
+                                minimum: 0;
+                                maximum: 100;
+                                step: 5;
+                                value: Alerts.rule.sound-volume;
+                                label: "Volume : " + root.sound-label;
+                                moved(value) => {
+                                    Alerts.rule.sound-volume = value;
+                                    Alerts.set-preview-volume(Alerts.rule.sound-path, value);
+                                }
+                            }
+                        }
+                        if Alerts.rule.sound-path != "" : VerticalLayout {
+                            alignment: center;
+                            Button { variant: "ghost"; size: "icon-sm"; icon: Icons.scissors; tooltip: "Recouper : " + root.sound-label; clicked => { Alerts.recut-rule-sound(); } }
+                        }
+                        if Alerts.rule.sound-path != "" : Button {
+                            variant: "ghost";
+                            text: "Retirer";
+                            clicked => {
+                                Alerts.rule.sound-path = "";
+                                Alerts.rule.sound-file = "";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DialogFooter {
+        Button { variant: "ghost"; text: "Annuler"; clicked => { root.close(); } }
+        Button {
+            text: "Enregistrer";
+            enabled: !Alerts.busy && Alerts.rule.name != "" && (root.viewer ? Alerts.people.length > 0 : Alerts.rule.keywords != "") && Alerts.rule.duration > 0;
+            clicked => { Alerts.save-rule(Alerts.rule); }
+        }
+    }
+}
+
+// Choix du passage d'une musique : forme d'onde, début et fin, écoute, puis copie gardée par l'application.
+component TrimDialog inherits Dialog {
+    title: "Choisir le passage";
+    description: Alerts.trim.title + " : glisse sur la forme d'onde, ou règle le début et la fin. 60 s au plus. L'application garde sa propre copie : tu pourras supprimer le fichier d'origine.";
+    panel-width: 672px;
+    property <float> duration: max(0.001, Alerts.trim.duration);
+
+    pure function clock(seconds: float) -> string {
+        let minutes = floor(seconds / 60);
+        let rest = round((seconds - minutes * 60) * 10) / 10;
+        return minutes + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+
+    if Alerts.trim.loading : Rectangle {
+        height: 96px;
+        border-radius: Theme.radius-md;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.surface;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Spinner { size: 16px; } }
+            Text { text: "Lecture du fichier..."; color: Theme.muted-foreground; font-size: Theme.text-sm; vertical-alignment: center; }
+        }
+    }
+
+    if !Alerts.trim.loading : wave := Rectangle {
+        height: 96px;
+        border-radius: Theme.radius-md;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.surface;
+        clip: true;
+        property <length> bar: self.width / max(1, Alerts.trim-bars.length);
+
+        for peak[index] in Alerts.trim-bars : Rectangle {
+            property <float> time: (index + 0.5) / Alerts.trim-bars.length * root.duration;
+            x: index * wave.bar + wave.bar * 0.15;
+            width: wave.bar * 0.7;
+            height: max(1.5px, peak * 0.92 * wave.height);
+            y: (wave.height - self.height) / 2;
+            background: time >= Alerts.trim.start && time <= Alerts.trim.end ? Theme.foreground : Theme.subtle-foreground.with-alpha(0.4);
+        }
+        Rectangle {
+            x: Alerts.trim.start / root.duration * parent.width;
+            width: (Alerts.trim.end - Alerts.trim.start) / root.duration * parent.width;
+            background: Theme.foreground.with-alpha(0.07);
+        }
+        if Alerts.trim.playing : Rectangle {
+            x: Alerts.trim.playhead / root.duration * parent.width;
+            width: 1px;
+            background: Theme.brand;
+        }
+        for handle[index] in [Alerts.trim.start, Alerts.trim.end] : Rectangle {
+            x: handle / root.duration * parent.width - 6px;
+            width: 12px;
+            Rectangle {
+                x: 5px;
+                width: 2px;
+                background: Theme.foreground;
+            }
+            Rectangle {
+                x: 2px;
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 24px;
+                border-radius: 2px;
+                background: Theme.foreground;
+            }
+        }
+
+        // Glisser une poignée, ou tracer un nouveau passage. Un simple clic déplace la borne la plus proche.
+        TouchArea {
+            mouse-cursor: MouseCursor.crosshair;
+            property <string> kind;
+            property <float> anchor;
+            property <bool> moved-enough;
+            pure function time-at(x: length) -> float {
+                return clamp(x / self.width, 0, 1) * root.duration;
+            }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    let t = self.time-at(self.mouse-x);
+                    let start-x = Alerts.trim.start / root.duration * self.width;
+                    let end-x = Alerts.trim.end / root.duration * self.width;
+                    self.kind = abs(self.mouse-x - start-x) <= 8px ? "start" : abs(self.mouse-x - end-x) <= 8px ? "end" : "new";
+                    self.anchor = t;
+                    self.moved-enough = false;
+                } else if (event.kind == PointerEventKind.up && self.kind == "new" && !self.moved-enough) {
+                    let t = self.time-at(self.mouse-x);
+                    if (abs(t - Alerts.trim.start) <= abs(t - Alerts.trim.end)) {
+                        Alerts.trim-set(t, Alerts.trim.end);
+                    } else {
+                        Alerts.trim-set(Alerts.trim.start, t);
+                    }
+                }
+            }
+            moved => {
+                if (!self.pressed) {
+                    return;
+                }
+                if (!self.moved-enough && abs(self.mouse-x - self.pressed-x) < 3px) {
+                    return;
+                }
+                self.moved-enough = true;
+                let t = self.time-at(self.mouse-x);
+                if (self.kind == "start") {
+                    Alerts.trim-set(t, Alerts.trim.end);
+                } else if (self.kind == "end") {
+                    Alerts.trim-set(Alerts.trim.start, t);
+                } else if (t < self.anchor) {
+                    Alerts.trim-set(t, self.anchor);
+                } else {
+                    Alerts.trim-set(self.anchor, t);
+                }
+            }
+        }
+    }
+
+    if !Alerts.trim.loading : HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: "Début (s)";
+            width: 112px;
+            horizontal-stretch: 0;
+            NumberField { decimals: true; value: Alerts.trim.start; minimum: 0; maximum: root.duration; committed(value) => { Alerts.trim-set(value, Alerts.trim.end); } }
+        }
+        Field {
+            label: "Fin (s)";
+            width: 112px;
+            horizontal-stretch: 0;
+            NumberField { decimals: true; value: Alerts.trim.end; minimum: 0; maximum: root.duration; committed(value) => { Alerts.trim-set(Alerts.trim.start, value); } }
+        }
+        VerticalLayout {
+            alignment: end;
+            padding-bottom: 8px;
+            Text {
+                text: "Passage de " + round((Alerts.trim.end - Alerts.trim.start) * 10) / 10 + " s, sur " + root.clock(Alerts.trim.duration);
+                color: Theme.muted-foreground;
+                font-size: Theme.text-sm;
+            }
+        }
+    }
+
+    DialogFooter {
+        spread: true;
+        Button {
+            variant: "outline";
+            icon: Alerts.trim.playing ? Icons.square : Icons.play;
+            text: Alerts.trim.playing ? "Arrêter le passage" : "Écouter le passage";
+            enabled: !Alerts.trim.loading;
+            clicked => { Alerts.trim-play(); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button { variant: "ghost"; text: "Annuler"; clicked => { root.close(); } }
+            Button {
+                icon: Icons.scissors;
+                text: "Valider";
+                enabled: !Alerts.trim.loading && !Alerts.trim.saving;
+                loading: Alerts.trim.saving;
+                clicked => { Alerts.trim-save(); }
+            }
+        }
+    }
+}
+
+component CommandDialog inherits Dialog {
+    title: Bot.command.editing ? "Commande " + Bot.command.name : "Nouvelle commande";
+    panel-width: 576px;
+    HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: "Nom";
+            TextField { text <=> Bot.command.name; label: "Nom"; enabled: !Bot.command.editing; placeholder: "discord"; }
+        }
+        Field {
+            label: "Autres noms";
+            hint: "Séparés par des espaces";
+            TextField { text <=> Bot.command.aliases; label: "Autres noms"; }
+        }
+    }
+    Field {
+        label: "Réponse";
+        hint: "Variables : $(user) $(touser) $(args) $(1) $(count) $(random 1 100) $(uptime) $(game) $(title) $(viewers) $(followage)";
+        TextArea { height: 80px; text <=> Bot.command.response; label: "Réponse"; max-length: 500; }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: "Permission";
+            Select { options: Choices.permissions; value <=> Bot.command.permission; label: "Permission"; }
+        }
+        Field {
+            label: "Délai global (s)";
+            NumberField { value: Bot.command.cooldown-global; minimum: 0; committed(value) => { Bot.command.cooldown-global = value; } }
+        }
+        Field {
+            label: "Délai par personne (s)";
+            NumberField { value: Bot.command.cooldown-user; minimum: 0; committed(value) => { Bot.command.cooldown-user = value; } }
+        }
+    }
+    DialogFooter {
+        Button { variant: "ghost"; text: "Annuler"; clicked => { root.close(); } }
+        Button {
+            text: "Enregistrer";
+            enabled: Bot.command.name != "" && !Bot.busy;
+            clicked => { Bot.save-command(Bot.command); }
+        }
+    }
+}
+
+component TemplatesDialog inherits Dialog {
+    title: "Nouveau widget";
+    description: "Pars d'un modèle : tu pourras tout modifier ensuite.";
+    panel-width: 672px;
+    FlexboxLayout {
+        spacing: 12px;
+        alignment: stretch;
+        for template in Alerts.templates : Rectangle {
+            preferred-width: 280px;
+            min-width: 240px;
+            horizontal-stretch: 1;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: template-touch.has-hover ? Theme.accent : Theme.card;
+            animate background { duration: Theme.fast; }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 4px;
+                Text { text: template.name; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+                Text { text: template.description; color: Theme.muted-foreground; font-size: Theme.text-xs; wrap: word-wrap; }
+            }
+            template-touch := TouchArea {
+                mouse-cursor: pointer;
+                enabled: !Alerts.busy;
+                clicked => { Alerts.create-from-template(template.id); }
+            }
+        }
+    }
+}
+
+component DeviceCodeDialog inherits Dialog {
+    title: "Connexion à Twitch";
+    description: "Ta page d'activation Twitch vient de s'ouvrir. Saisis ce code puis valide : la connexion se termine toute seule.";
+    Rectangle {
+        height: 80px;
+        border-radius: Theme.radius-md;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.surface;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 12px;
+            Text {
+                text: Bot.device-code;
+                color: Theme.foreground;
+                font-size: 30px;
+                font-weight: 600;
+                font-family: Theme.mono;
+                letter-spacing: 6px;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    variant: "ghost";
+                    size: "icon-sm";
+                    icon: Icons.copy;
+                    tooltip: "Copier le code";
+                    clicked => { App.copy(Bot.device-code); }
+                }
+            }
+        }
+    }
+    DialogFooter {
+        spread: true;
+        Link {
+            text: Bot.verification-uri;
+            color: Theme.muted-foreground;
+            font-size: Theme.text-xs;
+            font-family: Theme.mono;
+            vertical-alignment: center;
+            clicked => { App.open-url(Bot.verification-uri); }
+        }
+        Button { variant: "ghost"; text: "Fermer"; clicked => { root.close(); } }
+    }
+}
+
+export component Dialogs inherits Rectangle {
+    if App.dialog == "destination" : DestinationDialog { close => { App.dialog = ""; } }
+    if App.dialog == "main-stream" : MainStreamDialog { close => { App.dialog = ""; } }
+    if App.dialog == "rule" : RuleDialog { close => { App.dialog = ""; } }
+    if App.dialog == "command" : CommandDialog { close => { App.dialog = ""; } }
+    if App.dialog == "templates" : TemplatesDialog { close => { App.dialog = ""; } }
+    if App.dialog == "device-code" : DeviceCodeDialog { close => { App.dialog = ""; } }
+    // Le choix du passage s'ouvre par-dessus la règle en cours de modification.
+    if Alerts.trim-open : TrimDialog { close => { Alerts.trim-cancel(); } }
+}

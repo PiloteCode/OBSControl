@@ -1,0 +1,236 @@
+// Multistream : le stream principal d'OBS et les destinations qui partent avec lui.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button, ConfirmButton, Icon, Badge, PlatformBadge, StreamState, ToggleRow } from "../widgets.slint";
+import { PageHeader, ScrollArea, Section, Notice, EmptyState } from "../layout.slint";
+import { App, Multi, Destination } from "../state.slint";
+
+component KeyLine inherits HorizontalLayout {
+    in property <bool> has-key;
+    in property <string> ok-text;
+    in property <string> missing-text;
+    spacing: 6px;
+    alignment: start;
+    Icon {
+        source: Icons.key-round;
+        size: 12px;
+        color: root.has-key ? Theme.muted-foreground : Theme.warning;
+        y: (parent.height - self.height) / 2;
+    }
+    Text {
+        text: root.has-key ? root.ok-text : root.missing-text;
+        color: root.has-key ? Theme.muted-foreground : Theme.warning;
+        font-size: Theme.text-xs;
+        vertical-alignment: center;
+    }
+}
+
+component DestinationCard inherits Section {
+    in property <Destination> destination;
+    property <bool> running: destination.state == "starting" || destination.state == "live" || destination.state == "reconnecting" || destination.state == "stopping";
+    property <bool> can-import: destination.platform == "twitch" || destination.platform == "youtube";
+    highlight: destination.state == "live";
+
+    VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            PlatformBadge { platform: root.destination.platform; }
+            Text {
+                text: root.destination.name;
+                color: Theme.foreground;
+                font-size: Theme.text-sm;
+                font-weight: 500;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            StreamState { state: root.destination.state; }
+        }
+        Text {
+            text: root.destination.server;
+            color: Theme.subtle-foreground;
+            font-size: Theme.text-xs;
+            font-family: Theme.mono;
+            overflow: elide;
+        }
+    }
+
+    if root.running : HorizontalLayout {
+        spacing: 20px;
+        alignment: start;
+        Text { text: root.destination.rate; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+        Text { text: root.destination.uptime; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: root.destination.dropped; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+            Text { text: "images perdues"; color: Theme.subtle-foreground; font-size: Theme.text-sm; }
+        }
+    }
+    if !root.running : HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        KeyLine {
+            has-key: root.destination.has-key;
+            ok-text: "Clé enregistrée";
+            missing-text: "Clé manquante";
+        }
+        Text { text: "·"; color: Theme.subtle-foreground; font-size: Theme.text-xs; }
+        Text {
+            text: root.destination.shared ? "Encodeur partagé" : "Encodeur dédié, " + root.destination.video-bitrate + " kb/s";
+            color: Theme.muted-foreground;
+            font-size: Theme.text-xs;
+        }
+    }
+
+    if root.destination.warning != "" : Notice { kind: "warning"; text: root.destination.warning; }
+    if root.destination.last-error != "" : Notice { kind: "danger"; text: root.destination.last-error; }
+
+    Rectangle { height: 1px; background: Theme.border; }
+    HorizontalLayout {
+        spacing: 6px;
+        ToggleRow {
+            checked: root.destination.enabled;
+            label: "Suit le principal";
+            small: true;
+            toggled(value) => { Multi.set-enabled(root.destination.id, value); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.can-import && !root.destination.has-key : Button {
+            variant: "outline";
+            size: "sm";
+            icon: Icons.download;
+            text: "Récupérer la clé";
+            enabled: !Multi.busy;
+            clicked => { Multi.import-key(root.destination.id, root.destination.platform); }
+        }
+        Button {
+            variant: "ghost";
+            size: "icon-sm";
+            icon: Icons.pencil;
+            tooltip: "Modifier " + root.destination.name;
+            clicked => { Multi.edit-destination(root.destination.id); }
+        }
+        ConfirmButton {
+            variant: "ghost";
+            size: "sm";
+            idle-icon: Icons.trash-2;
+            confirm-text: "Supprimer ?";
+            tooltip: "Supprimer " + root.destination.name;
+            confirmed => { Multi.remove-destination(root.destination.id); }
+        }
+        ConfirmButton {
+            variant: root.running ? "destructive" : "outline";
+            size: "sm";
+            enabled: !Multi.busy && (root.destination.has-key || root.running);
+            idle-icon: root.running ? Icons.square : Icons.play;
+            idle-text: root.running ? "Couper" : "Démarrer";
+            confirm-text: root.running ? "Couper ?" : "Démarrer ?";
+            confirmed => { Multi.toggle-destination(root.destination.id, !root.running); }
+        }
+    }
+}
+
+export component MultistreamPage inherits ScrollArea {
+    max-content-width: 896px;
+    property <bool> connected: App.obs-state == "connected";
+
+    PageHeader {
+        icon: Icons.cast-thin;
+        title: "Multistream";
+        description: "Un seul direct, sur toutes tes plateformes.";
+        VerticalLayout {
+            alignment: start;
+            Button {
+                icon: Icons.plus;
+                text: "Ajouter une destination";
+                enabled: root.connected && Multi.plugin-loaded;
+                clicked => { Multi.new-destination(); }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 12px;
+        if !root.connected : Notice {
+            kind: "warning";
+            text: "OBS n'est pas connecté. " + App.obs-error;
+            action: "Vérifier";
+            action-clicked => { App.navigate("settings"); }
+        }
+        if root.connected && !Multi.plugin-loaded : Notice {
+            kind: "warning";
+            text: "Le plugin natif n'est pas chargé dans OBS. Installe-le depuis les réglages, puis redémarre OBS.";
+            action: "Ouvrir les réglages";
+            action-clicked => { App.navigate("settings"); }
+        }
+
+        Section {
+            highlight: Multi.main.active;
+            VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Badge { text: "Principal"; }
+                    Text {
+                        text: Multi.main.service != "" ? Multi.main.service : "Stream OBS";
+                        color: Theme.foreground;
+                        font-size: Theme.text-sm;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    StreamState { state: Multi.main.active ? "live" : "offline"; }
+                }
+                Text {
+                    text: Multi.main.server != "" ? Multi.main.server : "Serveur inconnu";
+                    color: Theme.subtle-foreground;
+                    font-size: Theme.text-xs;
+                    font-family: Theme.mono;
+                    overflow: elide;
+                }
+            }
+            if Multi.main.active : HorizontalLayout {
+                spacing: 20px;
+                alignment: start;
+                Text { text: Multi.main.rate; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+                Text { text: Multi.main.codec; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 4px;
+                    Text { text: Multi.main.dropped; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+                    Text { text: "images perdues"; color: Theme.subtle-foreground; font-size: Theme.text-sm; }
+                }
+            }
+            if !Multi.main.active : HorizontalLayout {
+                KeyLine {
+                    has-key: Multi.main.has-key;
+                    ok-text: "Clé enregistrée dans OBS";
+                    missing-text: "Aucune clé dans OBS";
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    variant: "outline";
+                    size: "sm";
+                    text: "Configurer";
+                    enabled: root.connected;
+                    clicked => { App.dialog = "main-stream"; }
+                }
+            }
+        }
+
+        if Multi.main.keyint-warning != "" : Notice {
+            kind: "warning";
+            text: Multi.main.keyint-warning;
+        }
+
+        for destination in Multi.destinations : DestinationCard {
+            destination: destination;
+        }
+
+        if root.connected && Multi.plugin-loaded && Multi.destinations.length == 0 : EmptyState {
+            icon: Icons.cast;
+            title: "Aucune destination supplémentaire";
+            description: "Si ton stream principal va sur Twitch, ajoute YouTube ici. Les deux partiront ensemble, avec un seul encodage.";
+        }
+    }
+}

@@ -1,0 +1,340 @@
+// Direct : lancement, sorties, scènes, performances et audio.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button, ConfirmButton, Icon, Slider, StreamState, PlatformBadge, Avatar } from "../widgets.slint";
+import { PageHeader, ScrollArea, Section, Notice, EmptyState } from "../layout.slint";
+import { App, Dash, StatValue } from "../state.slint";
+
+component Stat inherits VerticalLayout {
+    in property <string> label;
+    in property <StatValue> stat;
+    horizontal-stretch: 1;
+    spacing: 1px;
+    Text {
+        text: root.stat.value;
+        color: root.stat.bad ? Theme.danger : Theme.foreground;
+        font-size: Theme.text-base;
+        font-weight: 600;
+        letter-spacing: -0.2px;
+    }
+    Text {
+        text: root.label;
+        color: Theme.subtle-foreground;
+        font-size: Theme.text-xs;
+    }
+}
+
+component Mixer inherits VerticalLayout {
+    spacing: 12px;
+    if Dash.audio.length == 0 : Text {
+        text: "Aucune source audio.";
+        color: Theme.subtle-foreground;
+        font-size: Theme.text-sm;
+    }
+    for input in Dash.audio : HorizontalLayout {
+        spacing: 8px;
+        property <float> level: max(input.volume-db, -60);
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: input.name;
+                    color: Theme.foreground;
+                    font-size: Theme.text-sm;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: level <= -60 ? "-∞ dB" : (round(level * 10) / 10) + " dB";
+                    color: Theme.subtle-foreground;
+                    font-size: 11px;
+                    font-family: Theme.mono;
+                }
+            }
+            Slider {
+                minimum: -60;
+                maximum: 0;
+                step: 0.5;
+                value: level;
+                label: "Volume de " + input.name;
+                moved(value) => { Dash.set-volume(input.name, value <= -60 ? -100 : value); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                variant: "ghost";
+                size: "icon-sm";
+                icon: input.muted ? Icons.mic-off : Icons.mic;
+                icon-tint: input.muted ? Theme.danger : transparent;
+                tooltip: input.muted ? "Réactiver " + input.name : "Couper " + input.name;
+                clicked => { Dash.set-mute(input.name, !input.muted); }
+            }
+        }
+    }
+}
+
+component Outputs inherits VerticalLayout {
+    Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+    for output[index] in Dash.outputs : VerticalLayout {
+        if index > 0 : Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+        HorizontalLayout {
+            height: 36px;
+            spacing: 10px;
+            if output.main : Text {
+                text: "Principal";
+                color: Theme.foreground;
+                font-size: Theme.text-sm;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+            if !output.main : VerticalLayout {
+                alignment: center;
+                PlatformBadge { platform: output.platform; }
+            }
+            Text {
+                text: output.name;
+                color: output.main ? Theme.subtle-foreground : Theme.foreground;
+                font-size: Theme.text-sm;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if output.rate != "" : Text {
+                text: output.rate;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-xs;
+                font-family: Theme.mono;
+                vertical-alignment: center;
+            }
+            StreamState { state: output.state; }
+        }
+    }
+}
+
+component SceneGrid inherits Rectangle {
+    property <int> columns: max(1, floor((self.width + 8px) / 178px));
+    property <length> cell: (self.width - (columns - 1) * 8px) / columns;
+    property <int> rows: ceil(Dash.scenes.length / columns);
+    height: max(0, rows * 52px - 8px);
+    for scene[index] in Dash.scenes : Rectangle {
+        property <bool> current: scene == Dash.current-scene;
+        x: mod(index, root.columns) * (root.cell + 8px);
+        y: floor(index / root.columns) * 52px;
+        width: root.cell;
+        height: 44px;
+        border-radius: Theme.radius-md;
+        border-width: current ? 0 : 1px;
+        border-color: Theme.border;
+        background: current ? Theme.primary : scene-touch.has-hover ? Theme.accent : Theme.surface;
+        animate background { duration: Theme.fast; }
+        accessible-role: button;
+        accessible-label: scene;
+        accessible-item-selected: current;
+        Text {
+            x: 12px;
+            width: parent.width - 24px;
+            text: scene;
+            color: current ? Theme.primary-foreground : Theme.foreground;
+            font-size: Theme.text-sm;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        scene-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Dash.set-scene(scene); }
+        }
+    }
+}
+
+export component DashboardPage inherits ScrollArea {
+    if App.obs-state != "connected" || !Dash.ready : VerticalLayout {
+        PageHeader {
+            icon: Icons.layout-dashboard-thin;
+            title: "Direct";
+        }
+        HorizontalLayout {
+            alignment: center;
+            EmptyState {
+                max-width: 672px;
+                horizontal-stretch: 1;
+                icon: Icons.plug-zap;
+                title: App.obs-state == "connecting" ? "Connexion à OBS" : "OBS n'est pas connecté";
+                description: (App.obs-error != "" ? App.obs-error : "Dans OBS, active le serveur WebSocket.") + " La connexion se fait ensuite toute seule : le mot de passe est lu automatiquement.";
+                Button {
+                    variant: "outline";
+                    text: "Vérifier l'installation";
+                    clicked => { App.navigate("settings"); }
+                }
+            }
+        }
+    }
+
+    if App.obs-state == "connected" && Dash.ready : VerticalLayout {
+        PageHeader {
+            icon: Icons.layout-dashboard-thin;
+            title: "Direct";
+            description: "Scène en cours : " + Dash.current-scene;
+            status-text: Dash.live ? "En direct" : "Hors ligne";
+            status-tone: Dash.live ? "danger" : "off";
+            status-pulse: Dash.live;
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: stretch;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 16px;
+                alignment: start;
+
+                Section {
+                    highlight: Dash.live;
+                    HorizontalLayout {
+                        spacing: 16px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: Dash.live ? Dash.uptime : "00:00:00";
+                                color: Dash.live ? Theme.foreground : Theme.subtle-foreground;
+                                font-size: 30px;
+                                font-weight: 600;
+                                letter-spacing: -0.6px;
+                                font-family: Theme.sans;
+                            }
+                            Text {
+                                text: Dash.live ? "Tu es en direct" : "Prêt à partir en live";
+                                color: Theme.muted-foreground;
+                                font-size: Theme.text-sm;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button {
+                                    variant: "outline";
+                                    size: "lg";
+                                    enabled: !Dash.busy;
+                                    icon: Icons.circle;
+                                    icon-tint: Dash.recording ? Theme.danger : transparent;
+                                    text: Dash.recording ? Dash.record-time : "Enregistrer";
+                                    clicked => { Dash.toggle-record(); }
+                                }
+                                if Dash.live : ConfirmButton {
+                                    variant: "destructive";
+                                    size: "lg";
+                                    enabled: !Dash.busy;
+                                    idle-icon: Icons.square;
+                                    idle-text: "Arrêter le direct";
+                                    confirm-text: "Confirmer : tout arrêter";
+                                    confirmed => { Dash.stop-stream(); }
+                                }
+                                if !Dash.live : ConfirmButton {
+                                    variant: "brand";
+                                    size: "lg";
+                                    enabled: !Dash.busy;
+                                    idle-icon: Icons.play;
+                                    idle-text: "Lancer le direct";
+                                    confirm-text: "Confirmer : passer en direct";
+                                    confirmed => { Dash.start-stream(); }
+                                }
+                            }
+                        }
+                    }
+                    if Dash.poll-error != "" : Notice {
+                        kind: "danger";
+                        text: Dash.poll-error;
+                    }
+                    if !Dash.live && Dash.missing-keys != "" : Notice {
+                        kind: "warning";
+                        text: "Clé manquante : " + Dash.missing-keys + ".";
+                        action: "Renseigner";
+                        action-clicked => { App.navigate("multistream"); }
+                    }
+                    if !Dash.plugin-loaded : Notice {
+                        kind: "warning";
+                        text: "Plugin natif non chargé : stream principal seul.";
+                    }
+                    Outputs { }
+                }
+
+                Section {
+                    title: "Scènes";
+                    SceneGrid { }
+                }
+            }
+
+            VerticalLayout {
+                width: 320px;
+                spacing: 16px;
+                alignment: start;
+
+                if Dash.present.length > 0 : Section {
+                    title: "Sur le stream en ce moment";
+                    VerticalLayout {
+                        spacing: 8px;
+                        for star in Dash.present : HorizontalLayout {
+                            spacing: 10px;
+                            Avatar {
+                                image: star.avatar;
+                                initials: star.initials;
+                                size: 24px;
+                            }
+                            Text {
+                                text: star.name;
+                                color: Theme.foreground;
+                                font-size: Theme.text-sm;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    title: "Performances";
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Stat { label: "Processeur"; stat: Dash.cpu; }
+                        Stat { label: "Images/s"; stat: Dash.fps; }
+                        Stat { label: "Mémoire"; stat: Dash.memory; }
+                    }
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    Text {
+                        text: "Images perdues";
+                        color: Theme.muted-foreground;
+                        font-size: Theme.text-xs;
+                        font-weight: 500;
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Stat { label: "Rendu"; stat: Dash.drop-render; }
+                        Stat { label: "Encodage"; stat: Dash.drop-encode; }
+                        Stat { label: "Réseau"; stat: Dash.drop-network; }
+                    }
+                }
+
+                Section {
+                    title: "Audio";
+                    Mixer { }
+                }
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Copie isolée d'OBS (mode portable) pour les tests d'intégration.
 // Elle a sa propre configuration et son propre port : l'installation réelle n'est jamais touchée.
+// Le plugin y lit config/OBSControl/launch.json : sans ce fichier, la copie ne lance aucune application.
 //
 //   OBSCONTROL_SANDBOX_DIR=<dossier> node scripts/dev/obs-sandbox.mjs setup|plugin|start|stop|status
 import { spawn, spawnSync } from 'node:child_process';

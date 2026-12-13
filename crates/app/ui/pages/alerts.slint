@@ -1,0 +1,833 @@
+// Alertes et widgets : ce qui s'affiche sur le stream, et à quel moment.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button, ConfirmButton, Icon, Badge, Avatar, Switch, ToggleRow, Select, StatusDot, TextField, NumberField, TextArea, Choice } from "../widgets.slint";
+import { PageHeader, ScrollArea, Section, SectionHeader, Notice, EmptyState, Tabs, TabItem, Field } from "../layout.slint";
+import { App, Alerts, Dash, RuleRow, AlertPreview, Star } from "../state.slint";
+
+// Aperçu d'une alerte : la même carte et les mêmes mouvements que la page d'alertes d'OBS,
+// dessinés nativement sur une scène de 800 x 450 réduite à la taille du bloc.
+component AlertStage inherits Rectangle {
+    in property <AlertPreview> alert;
+    property <bool> active;
+    property <duration> started;
+    property <duration> now: active ? animation-tick() : 0ms;
+    property <duration> shown-for: max(1000ms, alert.duration-ms * 1ms);
+    property <float> enter: clamp((now - started) / 450ms, 0, 1);
+    property <float> leave: clamp((now - started - 450ms - shown-for) / 350ms, 0, 1);
+
+    // cubic-bezier(.2,.9,.3,1.2) : un léger dépassement à l'arrivée.
+    pure function overshoot(p: float) -> float {
+        return 1 - pow(1 - p, 3) + 0.08 * sin(p * 180deg) * (1 - p);
+    }
+
+    changed alert => {
+        if (root.alert.serial > 0) {
+            root.started = animation-tick();
+            root.active = true;
+        }
+    }
+
+    Timer {
+        interval: 450ms + root.shown-for + 400ms;
+        running: root.active;
+        triggered => { root.active = false; }
+    }
+
+    height: self.width * 450 / 800;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("../../assets/checker.png");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+    }
+
+    // Scène de 800 × 450 ramenée à la largeur de l'aperçu : chaque mesure est multipliée par k.
+    // (Réduire un conteneur plus grand que son parent avec transform-scale le décale dans Slint 1.19.)
+    property <float> k: root.width / 800px;
+
+    if root.active : Rectangle {
+        property <float> p: root.overshoot(root.enter);
+        width: max(520px * root.k, min(900px * root.k, content.preferred-width + 68px * root.k));
+        height: content.preferred-height + 44px * root.k;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + 26px * root.k * (1 - p) - 14px * root.k * root.leave;
+        opacity: root.enter * (1 - root.leave);
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: 0.96 + 0.04 * p;
+        border-radius: 18px * root.k;
+        border-width: 1px;
+        border-color: #ff7a2b73;
+        background: #120f0deb;
+        drop-shadow-blur: 60px * root.k;
+        drop-shadow-offset-y: 18px * root.k;
+        drop-shadow-color: #0000008c;
+
+        content := VerticalLayout {
+            x: 34px * root.k;
+            y: 22px * root.k;
+            width: parent.width - 68px * root.k;
+            spacing: 0;
+            alignment: start;
+            if root.alert.avatar.width > 0 : HorizontalLayout {
+                alignment: center;
+                padding-bottom: 12px * root.k;
+                Rectangle {
+                    width: 84px * root.k;
+                    height: 84px * root.k;
+                    border-radius: 42px * root.k;
+                    border-width: max(1px, 2px * root.k);
+                    border-color: Theme.brand;
+                    clip: true;
+                    Image {
+                        source: root.alert.avatar;
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: cover;
+                    }
+                }
+            }
+            Text {
+                text: root.alert.kind.to-uppercase();
+                color: Theme.brand;
+                font-family: Theme.mono;
+                font-size: 15px * root.k;
+                font-weight: 600;
+                letter-spacing: 2.1px * root.k;
+                horizontal-alignment: center;
+            }
+            Rectangle { height: 10px * root.k; }
+            Text {
+                text: root.alert.name;
+                color: #f3f4f5;
+                font-size: 46px * root.k;
+                font-weight: 800;
+                letter-spacing: -0.9px * root.k;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            if root.alert.detail != "" : Text {
+                text: root.alert.detail;
+                color: #b9b8b2;
+                font-size: 20px * root.k;
+                horizontal-alignment: center;
+            }
+            if root.alert.message != "" : Text {
+                text: root.alert.message;
+                color: #e8e6e1;
+                font-size: 20px * root.k;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component RuleCard inherits Section {
+    in property <RuleRow> rule;
+
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: Theme.radius-md;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.surface;
+                Icon {
+                    source: root.rule.viewer ? Icons.star-thin : Icons.keyboard-thin;
+                    size: 16px;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: root.rule.name;
+                    color: Theme.foreground;
+                    font-size: Theme.text-sm;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.rule.here > 0 : VerticalLayout {
+                    alignment: center;
+                    Badge { variant: "success"; text: root.rule.here + " sur le stream"; }
+                }
+                if root.rule.has-media : VerticalLayout {
+                    alignment: center;
+                    Badge { variant: "outline"; icon: Icons.image-play; text: "Média"; }
+                }
+                if root.rule.musics > 0 : VerticalLayout {
+                    alignment: center;
+                    Badge { variant: "outline"; icon: Icons.music; text: root.rule.musics + (root.rule.musics > 1 ? " musiques" : " musique"); }
+                }
+            }
+            Text {
+                text: root.rule.summary;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-xs;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            Switch {
+                checked: root.rule.enabled;
+                label: "Activer " + root.rule.name;
+                toggled(value) => { Alerts.set-rule-enabled(root.rule.id, value); }
+            }
+        }
+    }
+
+    if root.rule.people.length > 0 : HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for person in root.rule.people : Rectangle {
+            width: 24px;
+            height: 24px;
+            property <bool> hover: avatar-touch.has-hover;
+            Avatar {
+                y: parent.hover ? -2px : 0;
+                image: person.avatar;
+                initials: person.initials;
+                size: 24px;
+                animate y { duration: Theme.fast; easing: ease-out; }
+            }
+            if person.has-sound : Rectangle {
+                x: parent.width - 10px;
+                y: parent.height - 10px;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: Theme.foreground;
+                Icon {
+                    source: Icons.music;
+                    size: 8px;
+                    color: Theme.background;
+                }
+            }
+            avatar-touch := TouchArea {
+                mouse-cursor: pointer;
+                enabled: !Alerts.busy;
+                clicked => { Alerts.test-rule(root.rule.id, person.login); }
+            }
+            accessible-role: button;
+            accessible-label: "Tester l'alerte de " + person.name;
+        }
+        if root.rule.more > 0 : Text {
+            text: "et " + root.rule.more + " de plus";
+            color: Theme.subtle-foreground;
+            font-size: Theme.text-xs;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle { height: 1px; background: Theme.border; }
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: end;
+        ConfirmButton {
+            variant: "ghost";
+            size: "sm";
+            idle-icon: Icons.trash-2;
+            confirm-text: "Supprimer ?";
+            tooltip: "Supprimer " + root.rule.name;
+            confirmed => { Alerts.remove-rule(root.rule.id); }
+        }
+        Button {
+            variant: "ghost";
+            size: "sm";
+            icon: Icons.pencil;
+            text: "Modifier";
+            clicked => { Alerts.edit-rule(root.rule.id); }
+        }
+        Button {
+            variant: "outline";
+            size: "sm";
+            icon: Icons.play;
+            text: "Tester";
+            enabled: !Alerts.busy;
+            clicked => { Alerts.test-rule(root.rule.id, ""); }
+        }
+    }
+}
+
+component PresenceLine inherits VerticalLayout {
+    if Alerts.presence-kind == "stopped" : Notice {
+        kind: "warning";
+        text: "Le bot est arrêté : personne n'est surveillé.";
+        action: "Démarrer le bot";
+        action-clicked => { App.navigate("bot"); }
+    }
+    if Alerts.presence-kind == "missing-scope" : Notice {
+        kind: "warning";
+        text: "Ta chaîne a été connectée avant l'ajout du Star tracker : seuls les messages dans le chat sont détectés. Pour voir aussi les spectateurs silencieux, reconnecte ta chaîne.";
+        action: "Reconnecter ma chaîne";
+        action-clicked => { App.navigate("bot"); }
+    }
+    if Alerts.presence-kind == "error" : Notice {
+        kind: "danger";
+        text: Alerts.presence-text;
+    }
+    if Alerts.presence-kind == "active" : StatusDot {
+        tone: "ok";
+        text: Alerts.presence-text;
+    }
+}
+
+component StarTracker inherits HorizontalLayout {
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 12px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 12px;
+            PresenceLine {
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        variant: "outline";
+                        icon: Icons.keyboard;
+                        text: "Mot-clé";
+                        clicked => { Alerts.new-rule(false); }
+                    }
+                    Button {
+                        icon: Icons.plus;
+                        text: "Nouvelle liste";
+                        clicked => { Alerts.new-rule(true); }
+                    }
+                }
+            }
+        }
+        if Alerts.rules.length == 0 : EmptyState {
+            icon: Icons.star;
+            title: "Aucune liste pour l'instant";
+            description: "Crée une liste de personnes à repérer : quand l'une d'elles arrive sur ton stream, l'alerte s'affiche comme pour un follow.";
+            Button {
+                text: "Créer ma liste de stars";
+                clicked => { Alerts.new-rule(true); }
+            }
+        }
+        for rule in Alerts.rules : RuleCard {
+            rule: rule;
+        }
+    }
+    VerticalLayout {
+        width: 340px;
+        spacing: 16px;
+        alignment: start;
+        Section {
+            title: "Aperçu";
+            description: "Tester, ou cliquer sur un avatar, affiche l'alerte ici et dans OBS sans rien écrire dans le chat. Le son ne part que dans OBS.";
+            AlertStage {
+                alert: Alerts.preview;
+            }
+        }
+        Section {
+            title: "Sur le stream en ce moment";
+            if Alerts.present.length == 0 : Text {
+                text: "Personne de tes listes pour l'instant.";
+                color: Theme.subtle-foreground;
+                font-size: Theme.text-sm;
+            }
+            for star in Alerts.present : HorizontalLayout {
+                spacing: 10px;
+                Avatar { image: star.avatar; initials: star.initials; size: 24px; }
+                Text {
+                    text: star.name;
+                    color: Theme.foreground;
+                    font-size: Theme.text-sm;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        Text {
+            text: "Twitch ne voit que les spectateurs connectés à leur compte, avec le chat ouvert, et la liste a quelques minutes de retard. Un message dans le chat déclenche l'alerte tout de suite. L'application doit rester ouverte.";
+            color: Theme.subtle-foreground;
+            font-size: Theme.text-xs;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Choisir une scène lance l'action, et la liste revient à son libellé.
+component ScenePicker inherits Select {
+    callback picked(string);
+    placeholder: "Ajouter à une scène";
+    value: "";
+    width: 192px;
+    horizontal-stretch: 0;
+    selected(scene) => {
+        self.value = "";
+        root.picked(scene);
+    }
+}
+
+component OverlayRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> url;
+    in property <[Choice]> scenes;
+    callback add(string);
+    spacing: 12px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text { text: root.title; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+        Text { text: root.url; color: Theme.subtle-foreground; font-size: Theme.text-xs; font-family: Theme.mono; overflow: elide; }
+    }
+    VerticalLayout {
+        alignment: center;
+        Button {
+            variant: "ghost";
+            size: "icon-sm";
+            icon: Icons.copy;
+            tooltip: "Copier l'adresse : " + root.title;
+            clicked => { App.copy(root.url); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        ScenePicker {
+            options: root.scenes;
+            label: "Ajouter " + root.title + " à une scène";
+            picked(scene) => { root.add(scene); }
+        }
+    }
+}
+
+component EventsTab inherits VerticalLayout {
+    property <[Choice]> scenes: Alerts.scene-options;
+    spacing: 16px;
+    Section {
+        title: "Overlays pour OBS";
+        description: "Ajoute-les comme sources navigateur : les alertes et le chat s'affichent ensuite à l'écran. L'application doit rester ouverte.";
+        VerticalLayout {
+            OverlayRow {
+                title: "Alertes";
+                url: Alerts.alerts-url;
+                scenes: root.scenes;
+                add(scene) => { Alerts.add-overlay("alerts", scene); }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            OverlayRow {
+                title: "Chat";
+                url: Alerts.chat-url;
+                scenes: root.scenes;
+                add(scene) => { Alerts.add-overlay("chat", scene); }
+            }
+        }
+    }
+
+    Section {
+        title: "Réactions aux événements";
+        ToggleRow {
+            checked: Alerts.auto-shoutout;
+            label: "Dédicace automatique lors d'un raid";
+            toggled(value) => { Alerts.set-auto-shoutout(value); }
+        }
+        for event in Alerts.events : VerticalLayout {
+            spacing: 8px;
+            Rectangle { height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                spacing: 6px;
+                ToggleRow {
+                    checked: event.enabled;
+                    label: event.label;
+                    strong: true;
+                    toggled(value) => { Alerts.set-event-enabled(event.kind, value); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if event.media-file != "" : Text {
+                    text: event.media-file;
+                    color: Theme.muted-foreground;
+                    font-size: Theme.text-xs;
+                    font-family: Theme.mono;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 112px;
+                }
+                if event.media-file != "" : VerticalLayout {
+                    alignment: center;
+                    Button {
+                        variant: "ghost";
+                        size: "icon-sm";
+                        icon: Icons.x;
+                        tooltip: "Retirer le média : " + event.label;
+                        clicked => { Alerts.clear-event-media(event.kind); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        variant: "outline";
+                        size: "sm";
+                        icon: Icons.image-play;
+                        text: event.media-file != "" ? "Changer" : "Média";
+                        clicked => { Alerts.pick-event-media(event.kind); }
+                    }
+                }
+                if event.sound-file != "" : Text {
+                    text: event.sound-file;
+                    color: Theme.muted-foreground;
+                    font-size: Theme.text-xs;
+                    font-family: Theme.mono;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 112px;
+                }
+                if event.sound-file != "" : VerticalLayout {
+                    alignment: center;
+                    Button {
+                        variant: "ghost";
+                        size: "icon-sm";
+                        icon: Alerts.playing-sound == event.sound-path ? Icons.square : Icons.play;
+                        tooltip: (Alerts.playing-sound == event.sound-path ? "Arrêter l'écoute : " : "Écouter : ") + event.label;
+                        clicked => { Alerts.toggle-sound(event.sound-path, 100); }
+                    }
+                }
+                if event.sound-file != "" : VerticalLayout {
+                    alignment: center;
+                    Button {
+                        variant: "ghost";
+                        size: "icon-sm";
+                        icon: Icons.x;
+                        tooltip: "Retirer la musique : " + event.label;
+                        clicked => { Alerts.clear-event-sound(event.kind); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        variant: "outline";
+                        size: "sm";
+                        icon: Icons.music;
+                        text: event.sound-file != "" ? "Changer" : "Musique";
+                        clicked => { Alerts.pick-event-sound(event.kind); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        variant: "outline";
+                        size: "sm";
+                        icon: Icons.play;
+                        text: "Tester";
+                        clicked => { Alerts.test-event(event.kind); }
+                    }
+                }
+            }
+            TextField {
+                text: event.message;
+                enabled: event.enabled;
+                label: "Message : " + event.label;
+                committed(text) => { Alerts.set-event-message(event.kind, text); }
+            }
+        }
+    }
+}
+
+component TemplateGrid inherits FlexboxLayout {
+    spacing: 12px;
+    alignment: stretch;
+    for template in Alerts.templates : Rectangle {
+        preferred-width: 280px;
+        min-width: 240px;
+        horizontal-stretch: 1;
+        border-radius: Theme.radius-lg;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: template-touch.has-hover ? Theme.accent : Theme.card;
+        animate background { duration: Theme.fast; }
+        template-layout := VerticalLayout {
+            padding: 16px;
+            spacing: 4px;
+            Text { text: template.name; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; }
+            Text { text: template.description; color: Theme.muted-foreground; font-size: Theme.text-xs; wrap: word-wrap; }
+        }
+        template-touch := TouchArea {
+            mouse-cursor: pointer;
+            enabled: !Alerts.busy;
+            clicked => { Alerts.create-from-template(template.id); }
+        }
+    }
+}
+
+component WidgetsTab inherits VerticalLayout {
+    property <[Choice]> scenes: Alerts.scene-options;
+    property <image> preview: Alerts.widget-preview;
+    property <string> preview-note: Alerts.widget-preview-note;
+    property <int> code-tab: 0;
+
+    if Alerts.widgets.length == 0 : HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            max-width: 672px;
+            horizontal-stretch: 1;
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 2px;
+                Text { text: "Crée ton premier widget"; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 600; }
+                Text { text: "Une petite page affichée dans OBS, en direct avec le bot. Pars d'un modèle : tu pourras tout modifier ensuite."; color: Theme.muted-foreground; font-size: Theme.text-xs; wrap: word-wrap; }
+            }
+            TemplateGrid { }
+        }
+    }
+
+    if Alerts.widgets.length > 0 : HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            width: 200px;
+            spacing: 2px;
+            alignment: start;
+            for widget in Alerts.widgets : Rectangle {
+                property <bool> current: widget.id == Alerts.widget.id;
+                height: 32px;
+                border-radius: Theme.radius-md;
+                background: current || widget-touch.has-hover ? Theme.accent : transparent;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    spacing: 8px;
+                    Icon { source: Icons.file-code-thin; size: 14px; color: Theme.muted-foreground; y: (parent.height - self.height) / 2; }
+                    Text {
+                        text: widget.name;
+                        color: Theme.foreground;
+                        font-size: Theme.text-sm;
+                        font-weight: current ? 500 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                widget-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Alerts.select-widget(widget.id); }
+                }
+            }
+            Rectangle { height: 6px; }
+            Button {
+                variant: "outline";
+                size: "sm";
+                icon: Icons.plus;
+                text: "Nouveau widget";
+                clicked => { App.dialog = "templates"; }
+            }
+        }
+
+        Section {
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    label: "Nom";
+                    TextField {
+                        text <=> Alerts.widget.name;
+                        max-length: 80;
+                        edited => { Alerts.edit-widget(Alerts.widget); }
+                    }
+                }
+                Field {
+                    label: "Largeur";
+                    width: 90px;
+                    horizontal-stretch: 0;
+                    NumberField {
+                        value: Alerts.widget.width;
+                        minimum: 16;
+                        maximum: 7680;
+                        committed(value) => {
+                            Alerts.widget.width = value;
+                            Alerts.edit-widget(Alerts.widget);
+                        }
+                    }
+                }
+                Field {
+                    label: "Hauteur";
+                    width: 90px;
+                    horizontal-stretch: 0;
+                    NumberField {
+                        value: Alerts.widget.height;
+                        minimum: 16;
+                        maximum: 4320;
+                        committed(value) => {
+                            Alerts.widget.height = value;
+                            Alerts.edit-widget(Alerts.widget);
+                        }
+                    }
+                }
+            }
+            Tabs {
+                tabs: [{ label: "HTML" }, { label: "CSS" }, { label: "JavaScript" }];
+                current <=> root.code-tab;
+            }
+            if root.code-tab == 0 : TextArea {
+                height: 260px;
+                mono: true;
+                label: "Code HTML";
+                text <=> Alerts.widget.html;
+                edited => { Alerts.edit-widget(Alerts.widget); }
+            }
+            if root.code-tab == 1 : TextArea {
+                height: 260px;
+                mono: true;
+                label: "Code CSS";
+                text <=> Alerts.widget.css;
+                edited => { Alerts.edit-widget(Alerts.widget); }
+            }
+            if root.code-tab == 2 : TextArea {
+                height: 260px;
+                mono: true;
+                label: "Code JavaScript";
+                text <=> Alerts.widget.js;
+                edited => { Alerts.edit-widget(Alerts.widget); }
+            }
+            Text {
+                text: "Le code reçoit les événements avec OBSControl.on('alert' | 'chat' | 'presence', fonction). Passe le texte des spectateurs dans OBSControl.esc(texte). Tu peux aussi demander à Claude de l'écrire.";
+                color: Theme.subtle-foreground;
+                font-size: Theme.text-xs;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                ConfirmButton {
+                    variant: "ghost";
+                    size: "sm";
+                    idle-icon: Icons.trash-2;
+                    idle-text: "Supprimer";
+                    confirm-text: "Supprimer ?";
+                    confirmed => { Alerts.remove-widget(Alerts.widget.id); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    icon: Icons.save;
+                    text: "Enregistrer";
+                    enabled: Alerts.widget-dirty && !Alerts.busy;
+                    clicked => { Alerts.save-widget(); }
+                }
+            }
+        }
+
+        Section {
+            width: 340px;
+            title: "Aperçu";
+            description: Alerts.widget-dirty ? "Enregistre pour voir tes changements." : "Le widget, tel qu'OBS l'affiche.";
+            Rectangle {
+                height: self.width * min(1, max(16, Alerts.widget.height) / max(16, Alerts.widget.width));
+                border-radius: Theme.radius-md;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: @image-url("../../assets/checker.png");
+                    horizontal-tiling: repeat;
+                    vertical-tiling: repeat;
+                }
+                if root.preview.width > 0 : Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.preview;
+                    image-fit: contain;
+                }
+                if root.preview.width == 0 : Text {
+                    width: parent.width - 24px;
+                    x: 12px;
+                    height: parent.height;
+                    text: root.preview-note;
+                    color: Theme.muted-foreground;
+                    font-size: Theme.text-xs;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    variant: "ghost";
+                    size: "sm";
+                    icon: Icons.external-link;
+                    text: "Ouvrir";
+                    clicked => { App.open-url(Alerts.widget.url); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    variant: "outline";
+                    size: "sm";
+                    icon: Icons.zap;
+                    text: "Follow d'essai";
+                    clicked => { Alerts.test-follow(); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: Alerts.widget.url;
+                    color: Theme.subtle-foreground;
+                    font-size: Theme.text-xs;
+                    font-family: Theme.mono;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    variant: "ghost";
+                    size: "icon-sm";
+                    icon: Icons.copy;
+                    tooltip: "Copier l'adresse du widget";
+                    clicked => { App.copy(Alerts.widget.url); }
+                }
+            }
+            ScenePicker {
+                width: 100%;
+                options: root.scenes;
+                label: "Ajouter ce widget à une scène";
+                picked(scene) => { Alerts.add-widget-to-scene(Alerts.widget.id, scene); }
+            }
+        }
+    }
+}
+
+export component AlertsPage inherits ScrollArea {
+
+    PageHeader {
+        icon: Icons.bell-thin;
+        title: "Alertes et widgets";
+        description: "Ce qui s'affiche sur ton stream, et à quel moment.";
+    }
+    Tabs {
+        tabs: [
+            { label: "Star tracker", icon: Icons.users-thin },
+            { label: "Événements", icon: Icons.bell-thin },
+            { label: "Widgets", icon: Icons.layout-template-thin },
+        ];
+        current <=> Alerts.tab;
+        changed-tab(index) => { Alerts.tab-changed(index); }
+    }
+    Rectangle { height: 16px; }
+    if Alerts.tab == 0 : StarTracker { }
+    if Alerts.tab == 1 : EventsTab { }
+    if Alerts.tab == 2 : WidgetsTab { }
+}

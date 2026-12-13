@@ -1,8 +1,0 @@
-packages:
-  - packages/*
-  - apps/*
-
-# pnpm n'exécute les scripts d'installation que des paquets listés ici.
-onlyBuiltDependencies:
-  - electron
-  - esbuild
